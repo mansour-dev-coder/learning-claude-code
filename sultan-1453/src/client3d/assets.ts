@@ -3,7 +3,6 @@
 // back to its procedural figures and textures when the files are missing (e.g. opened from disk).
 import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
 
 /** Where the assets live, relative to the page. */
 let BASE = 'assets/';
@@ -13,7 +12,7 @@ export interface CourtRig { gltf: GLTF; clips: Map<string, THREE.AnimationClip> 
 
 let court: Promise<CourtRig | null> | null = null;
 export function loadCourt(): Promise<CourtRig | null> {
-  court ??= new GLTFLoader().loadAsync(`${BASE}court.glb`)
+  court ??= new GLTFLoader().loadAsync(`${BASE}court.gltf.json`)
     .then((gltf) => ({ gltf, clips: new Map(gltf.animations.map((a) => [a.name, a])) }))
     .catch((e) => { console.warn('court figures unavailable, using procedural ones:', e?.message ?? e); return null; });
   return court;
@@ -45,9 +44,11 @@ export function pbrMaterial(p: Pbr, repeat: [number, number], extra: THREE.MeshS
   return new THREE.MeshStandardMaterial({ map: c(p.map), normalMap: c(p.normalMap), roughnessMap: c(p.roughnessMap), roughness: 1, ...extra });
 }
 
-let sky: Promise<THREE.DataTexture | null> | null = null;
-export function loadSky(): Promise<THREE.DataTexture | null> {
-  sky ??= new RGBELoader().loadAsync(`${BASE}sky_1k.hdr`).then((t) => { t.mapping = THREE.EquirectangularReflectionMapping; return t; }).catch(() => null);
+// An 8-bit sRGB panorama tone-mapped from the Poly Haven HDR: artifact hosting serves no .hdr files, and the
+// sun's direct light comes from the scene's directional light anyway.
+let sky: Promise<THREE.Texture | null> | null = null;
+export function loadSky(): Promise<THREE.Texture | null> {
+  sky ??= new THREE.TextureLoader().loadAsync(`${BASE}sky_1k.jpg`).then((t) => { t.mapping = THREE.EquirectangularReflectionMapping; t.colorSpace = THREE.SRGBColorSpace; return t; }).catch(() => null);
   return sky;
 }
 

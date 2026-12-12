@@ -311,7 +311,7 @@ Each entry is something I decided without asking you. To override one, tell me i
     - Glossy water with moving wave normals, and sun shadows.
     
     The block map is one click away ("Block map"), and the choice is remembered on the device. Owner colours are weaker in relief than in the block map; the legend and labels carry the politics.
-79. **Real assets, with fallbacks.** The palace now loads CC0 files from `assets/` (credits in ASSETS.md; about 4 MB in total):
+79. **Real assets, with fallbacks.** The palace now loads CC0 files from `assets/` (credits in ASSETS.md; about 3.1 MB in total, 1.8 MB compressed):
     - a rigged, motion-captured figure (Quaternius) dressed in code for each office;
     - Poly Haven PBR textures for floors, walls and roofs;
     - an HDR sky for image-based lighting.
