@@ -311,3 +311,20 @@ Each entry is something I decided without asking you. To override one, tell me i
     - Glossy water with moving wave normals, and sun shadows.
     
     The block map is one click away ("Block map"), and the choice is remembered on the device. Owner colours are weaker in relief than in the block map; the legend and labels carry the politics.
+79. **Real assets, with fallbacks.** The palace now loads CC0 files from `assets/` (credits in ASSETS.md; about 4 MB in total):
+    - a rigged, motion-captured figure (Quaternius) dressed in code for each office;
+    - Poly Haven PBR textures for floors, walls and roofs;
+    - an HDR sky for image-based lighting.
+
+    If any file fails to load, the procedural figures and textures from items 76–77 stay in place, so the game never breaks for lack of an asset. The map keeps its procedural look; real assets go where the camera gets close.
+80. **The Divan ceremony.** The first time each month the Sultan enters the Divan hall with matters pending:
+    - he walks up the aisle and sits on the throne, and the viziers bow;
+    - each minister with business then comes forward in order of precedence (Grand Vizier first), bows and presents his matter, which opens the audience;
+    - closing the audience, or "Dismiss him · next minister", sends him back to his place with a bow and calls the next;
+    - "Rise from the throne", or any movement key, ends the session.
+
+    Clicking a minister from the throne summons him out of turn. Ministers now stand along the side walls with the aisle clear, and the throne has a real seat height (0.45 m) to match the sitting animation.
+81. **Ceremony cameras.**
+    - While the Divan sits: a wide shot down the hall.
+    - During each audience: over the Sultan's shoulder from behind the throne, so the minister faces the player.
+    - Away from the throne: the side two-shot.

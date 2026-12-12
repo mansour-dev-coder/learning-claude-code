@@ -26,9 +26,18 @@ export interface PalaceLayout {
   colliders: Rect[];
   rooms: Room[];
   floor: THREE.Mesh; // walkable surface for click-to-move
+  /** textured floors that real (PBR) materials can replace once loaded: kind and tile size in metres */
+  surfaces: { mesh: THREE.Mesh; kind: 'grass' | 'paving' | 'marble'; tile: number }[];
+  /** merged roofs (for a tile texture in the Edirne style) */
+  roofs: THREE.Mesh[];
   /** standing places for characters */
   spots: {
     throne: THREE.Vector3;
+    /** where the Sultan sits (on the dais) and the point before the throne he walks to first */
+    seat: THREE.Vector3;
+    approach: THREE.Vector3;
+    /** where a minister stands to present a matter, facing the throne */
+    present: THREE.Vector3;
     ministers: THREE.Vector3[]; // semicircle facing the throne
     treasury: THREE.Vector3;
     chests: THREE.Vector3[];
@@ -150,15 +159,17 @@ export function buildPalace(style: PalaceStyle): PalaceLayout {
   group.add(floor);
   const deco = new THREE.Group(); // textured floors and tiles (not used for clicks)
   group.add(deco);
-  overlay(deco, { x0: -40, z0: -40, x1: 40, z1: 40 }, grass(), 6, -0.04);
-  overlay(deco, court, grass(), 5, 0.125);
-  overlay(deco, gate, paving(), 2.5, 0.125);
-  overlay(deco, { x0: -1.2, z0: -10, x1: 1.2, z1: 16 }, paving(), 2.4, 0.135);
-  overlay(deco, { x0: -4.2, z0: -14, x1: -1.8, z1: -10 }, paving(), 2.4, 0.135);
-  overlay(deco, divan, marble(), 1.5, 0.145, 0.4);
+  const surfaces: PalaceLayout['surfaces'] = [];
+  const surf = (kind: 'grass' | 'paving' | 'marble', tile: number, m: THREE.Mesh) => { surfaces.push({ mesh: m, kind, tile }); };
+  surf('grass', 8, overlay(deco, { x0: -40, z0: -40, x1: 40, z1: 40 }, grass(), 6, -0.04));
+  surf('grass', 4, overlay(deco, court, grass(), 5, 0.125));
+  surf('paving', 3, overlay(deco, gate, paving(), 2.5, 0.125));
+  surf('paving', 3, overlay(deco, { x0: -1.2, z0: -10, x1: 1.2, z1: 16 }, paving(), 2.4, 0.135));
+  surf('paving', 3, overlay(deco, { x0: -4.2, z0: -14, x1: -1.8, z1: -10 }, paving(), 2.4, 0.135));
+  surf('marble', 2, overlay(deco, divan, marble(), 1.5, 0.145, 0.4));
   overlay(deco, { x0: divan.x0 + 2.6, z0: divan.z0 + 2.2, x1: divan.x1 - 1.2, z1: divan.z1 - 2.2 }, carpet(), null, 0.15);
-  overlay(deco, treasury, marble(), 1.2, 0.145, 0.35);
-  overlay(deco, harem, marble(), 1.4, 0.145, 0.35);
+  surf('marble', 2, overlay(deco, treasury, marble(), 1.2, 0.145, 0.35));
+  surf('marble', 2, overlay(deco, harem, marble(), 1.4, 0.145, 0.35));
   overlay(deco, { x0: -11, z0: -24.5, x1: 5, z1: -21 }, carpet(), null, 0.15);
 
   // outer enclosure (the gate court and second court share it)
@@ -212,19 +223,31 @@ export function buildPalace(style: PalaceStyle): PalaceLayout {
   // Gate of Felicity (Bab-üs Saadet), with its eaves
   b.box(3.6, 0.4, 2.4, S.roof, -3, H, -10).box(0.5, H, 0.5, S.trim, -4.5, 0, -9).box(0.5, H, 0.5, S.trim, -1.5, 0, -9);
 
-  // Divan hall interior: the raised sedir and canopy, low sofas around the walls, the grilled window (kafes)
+  // Divan hall interior: a raised dais with the throne (a cushioned sedir with a back), a canopy on gilded posts,
+  // the grilled window (kafes) above, and low sofas along the side walls where the viziers sit.
   const throne = new THREE.Vector3(-13.6, 0, -3);
-  b.box(2.4, 0.5, 3, '#6d2f1e', throne.x, 0, throne.z).box(1.4, 0.5, 1.8, '#c9a227', throne.x, 0.5, throne.z);
-  for (const [x, z] of [[-14.6, -4.5], [-14.6, -1.5], [-12.6, -4.5], [-12.6, -1.5]]) b.cyl(0.08, 3, 6, '#c9a227', x, 0.5, z);
-  b.box(2.4, 0.15, 3.2, '#9b2a22', throne.x, 3.5, throne.z);
+  const DAIS = 0.3;
+  b.box(2.6, DAIS, 3.2, '#5a2a1c', throne.x, 0, throne.z).box(2.8, 0.08, 3.4, '#c9a227', throne.x, 0, throne.z);
+  b.box(0.75, 0.45, 1.1, '#9b2a22', throne.x - 0.25, DAIS, throne.z) // the seat
+    .box(0.8, 0.08, 1.15, '#c9a227', throne.x - 0.25, DAIS + 0.45, throne.z)
+    .box(0.2, 1.1, 1.3, '#7a2a20', throne.x - 0.68, DAIS, throne.z) // the back
+    .box(0.22, 0.12, 1.36, '#c9a227', throne.x - 0.68, DAIS + 1.1, throne.z)
+    .box(0.55, 0.55, 0.18, '#7a2a20', throne.x - 0.3, DAIS, throne.z - 0.62).box(0.55, 0.55, 0.18, '#7a2a20', throne.x - 0.3, DAIS, throne.z + 0.62); // arms
+  for (const [x, z] of [[-14.7, -4.5], [-14.7, -1.5], [-12.5, -4.5], [-12.5, -1.5]]) b.cyl(0.07, 3.2 - DAIS, 8, '#c9a227', x, DAIS, z);
+  b.box(2.5, 0.15, 3.3, '#9b2a22', throne.x, 3.5, throne.z);
   b.box(0.1, 1.2, 2.2, '#c9a227', -14.75, 2.4, -3); // the kafes window
-  for (let x = -12; x <= -5; x += 1.8) b.box(1.5, 0.4, 0.8, '#7a3b2e', x, 0, -8.3).box(1.5, 0.4, 0.8, '#7a3b2e', x, 0, 2.3);
-  // the Divan stands in a half-circle before the throne
+  for (let x = -11.5; x <= -4.5; x += 1.75) b.box(1.5, 0.4, 0.8, '#7a3b2e', x, 0, -8.3).box(1.5, 0.4, 0.8, '#7a3b2e', x, 0, 2.3);
+  cols.push({ x0: throne.x - 1.3, z0: throne.z - 1.6, x1: throne.x + 1.1, z1: throne.z + 1.6 });
+  // the viziers stand before the sofas on both sides of an open aisle, the most senior nearest the throne
   const ministers: THREE.Vector3[] = [];
   for (let i = 0; i < 9; i++) {
-    const a = -1.25 + (i / 8) * 2.5;
-    ministers.push(new THREE.Vector3(throne.x + 1.6 + Math.cos(a) * 4.6, 0, throne.z + Math.sin(a) * 4.6));
+    const north = i % 2 === 0;
+    const k = Math.floor(i / 2);
+    ministers.push(new THREE.Vector3(-10.9 + k * 1.75, 0, north ? -7.0 : 1.0));
   }
+  const seat = new THREE.Vector3(throne.x - 0.05, DAIS, throne.z);
+  const approach = new THREE.Vector3(throne.x + 1.6, 0, throne.z);
+  const present = new THREE.Vector3(throne.x + 3.0, 0, throne.z);
 
   // Treasury interior: chests are added by the scene according to the treasury; shelves and coffers here
   for (let z = -8.2; z <= 0; z += 2) b.box(0.6, 2.2, 1.6, '#5d4037', 14.4, 0, z);
@@ -256,6 +279,7 @@ export function buildPalace(style: PalaceStyle): PalaceLayout {
   warm(-3, -19, 8, 14);
   warm(10, -4, 6, 10);
 
+  const roofs: THREE.Mesh[] = [];
   const rooms: Room[] = [
     { id: 'divan', name: style === 'topkapi' ? 'The Divan hall (Kubbealtı)' : 'The Divan pavilion', rect: divan, spawn: new THREE.Vector3(-4.6, 0, -3) },
     { id: 'treasury', name: 'The Treasury', rect: treasury, spawn: new THREE.Vector3(6.4, 0, -4) },
@@ -266,6 +290,7 @@ export function buildPalace(style: PalaceStyle): PalaceLayout {
   for (const r of rooms) {
     if (r.id === 'court' || r.id === 'gate') continue;
     r.roof = roofOver(r.rect, S.roof, style === 'topkapi' && r.id !== 'harem', '#8d99a6');
+    roofs.push(r.roof as THREE.Mesh);
     group.add(r.roof);
   }
 
@@ -274,8 +299,13 @@ export function buildPalace(style: PalaceStyle): PalaceLayout {
     colliders: cols,
     rooms,
     floor,
+    surfaces,
+    roofs,
     spots: {
       throne,
+      seat,
+      approach,
+      present,
       ministers,
       treasury: new THREE.Vector3(9, 0, -0.5),
       chests,

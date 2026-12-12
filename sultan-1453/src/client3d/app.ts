@@ -193,7 +193,7 @@ export function mountGame(root: HTMLElement, opts: MountOptions) {
     $('s3-mode').textContent = palaceOn ? 'Return to the map' : 'Enter the palace';
     $('s3-legend').hidden = true;
     tip.hidden = true;
-    if (!palaceOn) { closeDialogue(); $('s3-prompt').hidden = true; }
+    if (!palaceOn) { closeDialogue(); palace.rise(); $('s3-prompt').hidden = true; $('s3-cer').hidden = true; }
     // the Divan panel stays available but starts folded inside the palace: the ministers present in person
     if (palaceOn && !divan.classList.contains('collapsed') && window.innerWidth > 820) { divan.classList.add('collapsed'); $('s3-divan-t').textContent = '+'; }
     if (palaceOn && window.innerWidth <= 820) { divan.classList.add('hidden-m'); chron.classList.add('hidden-m'); }
@@ -208,7 +208,12 @@ export function mountGame(root: HTMLElement, opts: MountOptions) {
     return para ? para.replace(/\*\*/g, '').replace(/^\s*[-*] /gm, '').trim() : null;
   };
 
-  const closeDialogue = () => { talking = null; $('s3-dlg').hidden = true; audience?.close(); palace.faceAudience?.(null); };
+  const closeDialogue = () => {
+    const was = talking;
+    talking = null; $('s3-dlg').hidden = true; audience?.close(); palace.faceAudience?.(null);
+    // in the Divan, ending an audience sends the minister back to his place and calls the next
+    if (was && palace.inCeremony) palace.dismiss();
+  };
 
   const staticExtras = (npc: Npc, body: HTMLElement) => {
     const s = game!.state;
@@ -260,12 +265,25 @@ export function mountGame(root: HTMLElement, opts: MountOptions) {
     speechFor,
     extras: staticExtras,
     speaking: (npc, on) => palace.setSpeaking?.(npc.id, on),
+    sultanSpeaks: () => { palace.setSpeaking('sultan', true); setTimeout(() => palace.setSpeaking('sultan', false), 1800); },
   });
   const renderDialogue = (npc: Npc) => {
     $('s3-dlg-name').innerHTML = `${esc(npc.name)}<small>${esc(npc.title)}</small>`;
     if (audience.current?.id !== npc.id) audience.open(npc); else audience.render();
   };
 
+  const openAudience = (npc: Npc) => { talking = npc; $('s3-prompt').hidden = true; $('s3-dlg').hidden = false; palace.faceAudience?.(npc.id); renderDialogue(npc); };
+  palace.onPresent = (npc) => openAudience(npc);
+  palace.onCeremony = (c) => {
+    const bar = $('s3-cer');
+    bar.hidden = !c || !inPalace;
+    if (!c) return;
+    $('s3-cer-t').textContent = !c.seated ? 'The Sultan proceeds to the throne…' : c.presenting ? 'An audience before the throne' : c.remaining ? `The Divan is in session · ${c.remaining} to be heard` : 'All matters have been heard';
+    ($('s3-cer-next') as HTMLButtonElement).hidden = !c.seated || !c.remaining;
+    ($('s3-cer-next') as HTMLButtonElement).textContent = c.presenting ? 'Dismiss him · next minister' : 'Next minister';
+  };
+  $('s3-cer-next').onclick = () => { if (talking) closeDialogue(); else palace.advance(); };
+  $('s3-cer-rise').onclick = () => { closeDialogue(); palace.rise(); };
   palace.onInteract = (npc) => { tutorialEvent(`talk:${npc.id}` as TutorialEvent); talking = npc; $('s3-prompt').hidden = true; $('s3-dlg').hidden = false; palace.faceAudience?.(npc.id); renderDialogue(npc); };
   palace.onNear = (npc) => {
     const el = $('s3-prompt');

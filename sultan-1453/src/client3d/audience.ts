@@ -21,6 +21,8 @@ export interface AudienceDeps {
   extras(npc: Npc, into: HTMLElement): void;
   /** the person starts or stops speaking (for animation) */
   speaking?(npc: Npc, on: boolean): void;
+  /** the Sultan himself says something (for animation) */
+  sultanSpeaks?(): void;
 }
 
 const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
@@ -75,6 +77,7 @@ export function createAudience(deps: AudienceDeps) {
     const s = deps.state()!;
     const m = minister(s, npc!);
     if (!m) return;
+    deps.sultanSpeaks?.();
     log().push({ who: 'sultan', text: ASK_TEXT[q] });
     let reply = '';
     if (q === 'report') reply = officeReport(s, m);
@@ -87,6 +90,7 @@ export function createAudience(deps: AudienceDeps) {
     const s = deps.state()!;
     const n = npc!;
     const history: Turn[] = log().filter((l) => l.who !== 'note').map((l) => ({ who: l.who === 'sultan' ? 'sultan' : 'them', text: l.text }));
+    deps.sultanSpeaks?.();
     log().push({ who: 'sultan', text });
     const oracle = deps.oracle();
     if (!oracle.online) {
@@ -113,6 +117,7 @@ export function createAudience(deps: AudienceDeps) {
     const s = deps.state()!;
     deps.rule(d.id, optionId);
     const label = d.options.find((o) => o.id === optionId)?.label ?? '';
+    deps.sultanSpeaks?.();
     log().push({ who: 'sultan', text: `On ${d.title.replace(/\s*\(.*\)$/, '').toLowerCase()}: ${label}. So I have ruled.` });
     const m = minister(s, npc!);
     if (m) log().push({ who: 'them', text: reaction(s, m, eff, optionId), fresh: true });

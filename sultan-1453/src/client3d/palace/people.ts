@@ -19,7 +19,7 @@ export type Dress =
   | 'guard';
 
 type Hat = 'kavuk' | 'turban' | 'bork' | 'great' | 'veil' | 'cap' | 'helm';
-const LOOK: Record<Dress, { robe: string; inner: string; trim: string; hat: Hat; beard: string | null; skin?: string; scale?: number }> = {
+export const LOOK: Record<Dress, { robe: string; inner: string; trim: string; hat: Hat; beard: string | null; skin?: string; scale?: number }> = {
   sultan: { robe: '#efe6d2', inner: '#b8292f', trim: '#c9a227', hat: 'great', beard: '#4a3324' },
   vizier: { robe: '#2f6b3b', inner: '#e8dcc0', trim: '#d8b04a', hat: 'kavuk', beard: '#d8d2c8' },
   defterdar: { robe: '#5d3a7e', inner: '#d9c9a8', trim: '#d8b04a', hat: 'kavuk', beard: '#4a3628' },
@@ -35,9 +35,9 @@ const LOOK: Record<Dress, { robe: string; inner: string; trim: string; hat: Hat;
   guard: { robe: '#7a1f1f', inner: '#30476e', trim: '#d0c8b4', hat: 'bork', beard: '#2c2018' },
 };
 
-const SKIN = '#d6a883';
+export const SKIN = '#d6a883';
 const mats = new Map<string, THREE.MeshStandardMaterial>();
-function mat(c: string, rough = 0.78, metal = 0) {
+export function mat(c: string, rough = 0.78, metal = 0) {
   const k = `${c}|${rough}|${metal}`;
   if (!mats.has(k)) mats.set(k, new THREE.MeshStandardMaterial({ color: c, roughness: rough, metalness: metal }));
   return mats.get(k)!;
@@ -48,7 +48,7 @@ function mesh(g: THREE.BufferGeometry, m: THREE.Material, x = 0, y = 0, z = 0) {
   o.castShadow = true;
   return o;
 }
-function lathe(profile: [number, number][], segs = 18, phiStart = 0, phiLength = Math.PI * 2) {
+export function lathe(profile: [number, number][], segs = 18, phiStart = 0, phiLength = Math.PI * 2) {
   return new THREE.LatheGeometry(profile.map(([r, y]) => new THREE.Vector2(r, y)), segs, phiStart, phiLength);
 }
 
@@ -64,7 +64,7 @@ export function personModel(dress: Dress, robeOverride?: string) {
 
   // the skirt of the kaftan, flaring to the floor; the inner robe shows at the open front
   body.add(mesh(lathe([[0.3, 0.02], [0.3, 0.06], [0.27, 0.4], [0.22, 0.8], [0.2, 0.92]]), mat(l.inner)));
-  const front = Math.PI / 2; // lathe angle 0 points +x; leave a gap facing +z
+  const front = 0; // lathe angle 0 faces +z; leave the gap there
   body.add(mesh(lathe([[0.335, 0.02], [0.33, 0.07], [0.29, 0.45], [0.235, 0.85], [0.215, 0.93]], 20, front + 0.32, Math.PI * 2 - 0.64), mat(robe)));
   body.add(mesh(new THREE.CylinderGeometry(0.06, 0.07, 0.06, 8), mat('#3a2a1c'), -0.1, 0.02, 0.18)); // slippers
   body.add(mesh(new THREE.CylinderGeometry(0.06, 0.07, 0.06, 8), mat('#3a2a1c'), 0.1, 0.02, 0.18));
@@ -114,7 +114,7 @@ export function personModel(dress: Dress, robeOverride?: string) {
   return root;
 }
 
-function hat(head: THREE.Group, h: Hat, l: (typeof LOOK)[Dress], robe: string) {
+export function hat(head: THREE.Group, h: Hat, l: (typeof LOOK)[Dress], robe: string) {
   const white = mat('#f3efe6', 0.85);
   switch (h) {
     case 'kavuk': // tall stiff cylinder wound at the base, a gold band for the viziers
@@ -198,6 +198,31 @@ export function animatePerson(o: THREE.Object3D, t: number, pose: Pose, bowT = 0
       break;
     }
   }
+}
+
+/**
+ * Face details and headgear for a rigged head, centred on the middle of the skull, for a head of radius
+ * about 0.115 m facing +z. `withFace` adds eyes, nose, beard and moustache.
+ */
+export function headFeatures(dress: Dress, withFace = true) {
+  const l = LOOK[dress];
+  const g = new THREE.Group();
+  if (withFace) {
+    g.add(mesh(new THREE.SphereGeometry(0.016, 6, 4), mat('#1b1410', 0.4), -0.038, 0.018, 0.098));
+    g.add(mesh(new THREE.SphereGeometry(0.016, 6, 4), mat('#1b1410', 0.4), 0.038, 0.018, 0.098));
+    g.add(mesh(new THREE.BoxGeometry(0.05, 0.008, 0.01), mat(l.beard ?? '#3a2a1c', 0.9), -0.038, 0.045, 0.1)); // brows
+    g.add(mesh(new THREE.BoxGeometry(0.05, 0.008, 0.01), mat(l.beard ?? '#3a2a1c', 0.9), 0.038, 0.045, 0.1));
+    g.add(mesh(new THREE.ConeGeometry(0.017, 0.05, 5).rotateX(Math.PI / 2), mat(l.skin ?? SKIN), 0, -0.01, 0.115));
+    if (l.beard) {
+      g.add(mesh(new THREE.ConeGeometry(0.075, 0.18, 10).rotateX(Math.PI).rotateX(-0.35), mat(l.beard, 0.95), 0, -0.11, 0.06));
+      g.add(mesh(new THREE.CapsuleGeometry(0.012, 0.07, 2, 6).rotateZ(Math.PI / 2), mat(l.beard, 0.95), 0, -0.04, 0.105));
+    }
+  }
+  const h = new THREE.Group();
+  h.position.y = -0.12; // hat() places headgear relative to the neck pivot of the procedural figures
+  hat(h, l.hat, l, l.robe);
+  g.add(h);
+  return g;
 }
 
 /** Dress for each Divan office. */
