@@ -328,3 +328,26 @@ Each entry is something I decided without asking you. To override one, tell me i
     - While the Divan sits: a wide shot down the hall.
     - During each audience: over the Sultan's shoulder from behind the throne, so the minister faces the player.
     - Away from the throne: the side two-shot.
+82. **Tactical battles: the Sultan on the field.** In the 3D client (`flags.tacticalBattles`), a field battle in a campaign the Sultan leads in person no longer resolves by dice:
+    - it becomes `pendingBattle` and the campaign halts for the month;
+    - the player either takes the field or leaves it to the pashas;
+    - the fought result returns as a normal `fightBattle` order and is applied at the end of the turn, so the engine still owns every number.
+
+    The engine clamps losses and checks the battle id. "Leave it to the pashas", or simply ending the turn, rolls the old dice battle. A battle led by a pasha never waits.
+83. **How a fought battle maps back to the engine.**
+    - Casualty shares come from the real-time sim: the share of each side's men lost, including pursuit.
+    - The winner is whichever army did not break.
+    - Withdrawing counts as a loss with light pursuit.
+    - If the Sultan's guard is destroyed, the Sultan falls, which is the existing `sultanKilledInBattle` path.
+
+    The scale is about 1 figure to 10–20 men, and a battle lasts at most 15 game minutes.
+84. **Command model.**
+    - Orders travel by courier, with a delay that grows with the unit's distance from the Sultan.
+    - Units without orders follow pasha AI, which holds the line and counter-charges threats, so neglect is survivable but not optimal.
+    - The enemy AI attacks or waits according to nation and odds.
+    - Left and right are always as seen from our own lines.
+85. **Orders in words.** Typed orders go to Claude, acting as the çavuşbaşı, with the unit roster; Claude returns strict JSON commands plus an in-character reply.
+    - Invalid commands are dropped.
+    - Offline, or if the call fails, a local keyword parser handles the common verbs: hold, advance, charge, attack, go round left or right, harass, fall back, fire, hold fire.
+    - Buttons and target picking work without any language model at all.
+86. **Practice battles.** Menu → Field battle offers four preset engagements against Hungary, Karaman, Venice and Albania. They have no effect on the campaign.

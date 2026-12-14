@@ -188,6 +188,46 @@ export interface Campaign {
   winterQuarters: boolean;
 }
 
+/** One side of a field battle, as the engine counts it. */
+export interface BattleSide {
+  infantry: number; // janissaries / professional foot
+  cavalry: number; // palace cavalry / knights
+  levy: number; // timariots (Ottoman horse) or feudal levy (enemy foot)
+  guns: number;
+  quality: number; // per-man multiplier for the whole side
+  leadership: number; // 0–10
+  morale: number; // 0–100
+}
+
+/** How a fought battle ended, as reported by the battlefield (shares of each side's men, 0–1). */
+export interface BattleOutcome {
+  winner: 'ottoman' | 'enemy';
+  ourLoss: number;
+  theirLoss: number;
+  /** the Sultan's guard was overrun and he did not escape */
+  sultanFell?: boolean;
+  /** the Sultan ordered the retreat before the armies broke */
+  withdrew?: boolean;
+}
+
+/**
+ * A field battle waiting for the Sultan, who leads the army in person. The campaign halts until it is
+ * fought; if the Sultan leaves it to his pashas (no outcome given) it is resolved by the dice at month's end.
+ */
+export interface PendingBattle {
+  id: string;
+  /** what happens after: 'field' = the enemy offers battle before the walls; 'relief' = we march to relieve our fortress; 'reliefArmy' = a relief army falls on our siege lines */
+  kind: 'field' | 'relief' | 'reliefArmy';
+  label: string;
+  province: string;
+  enemy: NeighbourId;
+  enemyMen: number;
+  ours: BattleSide;
+  theirs: BattleSide;
+  turn: number;
+  outcome?: BattleOutcome;
+}
+
 export interface Siege {
   id: string;
   province: string;
@@ -408,6 +448,8 @@ export interface GameState {
   wars: War[];
   sieges: Siege[];
   campaign: Campaign | null;
+  /** a battle the Sultan may fight in person (only when tactical battles are enabled) */
+  pendingBattle?: PendingBattle | null;
   treaties: Treaty[];
   laws: Law[];
   projects: Project[];

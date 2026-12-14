@@ -1,5 +1,5 @@
 // War: field battles, the siege resolver, the player's campaign, enemy AI and peace terms.
-import type { Campaign, GameState, NeighbourId, Owner, Siege, War, Weather } from './types';
+import type { BattleOutcome, BattleSide, Campaign, GameState, NeighbourId, Owner, PendingBattle, Siege, War, Weather } from './types';
 import { Rng } from './rng';
 import { DIFFICULTY } from './constants';
 import { inCampaignSeason } from './calendar';
@@ -30,15 +30,7 @@ function expectVictoryDonative(s: GameState) {
 
 // ─────────────────────────────────────────────────────────── field battle ──
 
-export interface Side {
-  infantry: number; // janissaries / professional foot
-  cavalry: number; // palace cavalry
-  levy: number; // timariots or feudal levy
-  guns: number;
-  quality: number; // per-man multiplier for the whole side
-  leadership: number; // 0–10
-  morale: number; // 0–100
-}
+export type Side = BattleSide;
 
 export interface BattleResult {
   winner: 'a' | 'b';
@@ -492,39 +484,126 @@ function enemySide(s: GameState, n: NeighbourId, men: number): Side {
   return { infantry: men * 0.3, cavalry: men * 0.2, levy: men * 0.5, guns: n === 'hungary' || n === 'venice' ? 10 : 2, quality: nb.quality * 0.75, leadership: n === 'hungary' || n === 'albania' ? 8 : 5, morale: 65 };
 }
 
-export function fightCampaignBattle(ctx: TurnCtx, enemy: NeighbourId, enemyMen: number, label: string): boolean {
+/**
+ * A battle of the campaign. When the Sultan leads in person and tactical battles are on, the battle is posted
+ * as `pendingBattle` and null is returned: the campaign halts there until it is fought. Otherwise the dice decide.
+ */
+export function fightCampaignBattle(ctx: TurnCtx, enemy: NeighbourId, enemyMen: number, label: string, kind: PendingBattle['kind']): boolean | null {
   const s = ctx.s;
   const c = s.campaign!;
-  const res = fieldBattle(ourSide(s, c), enemySide(s, enemy, enemyMen), ctx.rng);
+  const ours = ourSide(s, c);
+  const theirs = enemySide(s, enemy, enemyMen);
+  if (s.flags.tacticalBattles && c.ledBySultan) {
+    s.pendingBattle = { id: newId(s, 'battle'), kind, label, province: c.target, enemy, enemyMen, ours, theirs, turn: s.turn };
+    log(ctx, 'battle', `${label}: the army of ${s.neighbours[enemy].name} (${enemyMen.toLocaleString()} men) stands in our path. The Sultan must give battle.`);
+    return null;
+  }
+  const res = fieldBattle(ours, theirs, ctx.rng);
+  return applyCampaignBattle(ctx, enemy, enemyMen, label, res.winner === 'a', res.lossesA, res.lossesB, false);
+}
+
+function applyCampaignBattle(ctx: TurnCtx, enemy: NeighbourId, enemyMen: number, label: string, won: boolean, ourShare: number, theirShare: number, fought: boolean, o?: BattleOutcome): boolean {
+  const s = ctx.s;
+  const c = s.campaign!;
   const n = s.neighbours[enemy];
   const war = warWith(s, enemy);
-  applyCampaignLosses(c, res.lossesA);
-  n.fieldArmy = Math.max(0, Math.round(n.fieldArmy - enemyMen * res.lossesB));
-  const ourLoss = Math.round(campaignMen(c) * res.lossesA);
-  const theirLoss = Math.round(enemyMen * res.lossesB);
-  if (res.winner === 'a') {
-    c.morale = clamp(c.morale + 12);
+  const before = campaignMen(c);
+  applyCampaignLosses(c, ourShare);
+  n.fieldArmy = Math.max(0, Math.round(n.fieldArmy - enemyMen * theirShare));
+  const ourLoss = Math.round(before * ourShare);
+  const theirLoss = Math.round(enemyMen * theirShare);
+  const where = fought ? ' The Sultan commanded on the field.' : '';
+  if (won) {
+    c.morale = clamp(c.morale + (fought ? 15 : 12));
     if (war) war.score = clamp(war.score + 20, -100, 100);
     devastate(s, war, enemy, 1);
     s.flags.lastVictoryTurn = s.turn;
-    shocks(s, { janissaries: 5, rumelianBeys: 4 });
+    shocks(s, { janissaries: fought ? 7 : 5, rumelianBeys: 4 });
     expectVictoryDonative(s);
-    log(ctx, 'battle', `${label}: victory over ${n.name}. Their losses about ${theirLoss.toLocaleString()}, ours about ${ourLoss.toLocaleString()}.`);
+    log(ctx, 'battle', `${label}: victory over ${n.name}. Their losses about ${theirLoss.toLocaleString()}, ours about ${ourLoss.toLocaleString()}.${where}`);
   } else {
-    c.morale = clamp(c.morale - 20);
-    if (war) war.score = clamp(war.score - 25, -100, 100);
+    const withdrew = !!o?.withdrew;
+    c.morale = clamp(c.morale - (withdrew ? 12 : 20));
+    if (war) war.score = clamp(war.score - (withdrew ? 15 : 25), -100, 100);
     s.flags.lastDefeatTurn = s.turn;
-    shocks(s, { janissaries: -8, rumelianBeys: -6 });
-    log(ctx, 'battle', `${label}: defeat at the hands of ${n.name}. We lose about ${ourLoss.toLocaleString()} men.`);
-    if (c.ledBySultan && ctx.rng.chance(0.04)) {
-      s.flags.sultanKilledInBattle = true;
-    }
+    shocks(s, withdrew ? { janissaries: -6, rumelianBeys: -4 } : { janissaries: -8, rumelianBeys: -6 });
+    log(ctx, 'battle', `${label}: ${withdrew ? 'the Sultan breaks off the battle and withdraws from' : 'defeat at the hands of'} ${n.name}. We lose about ${ourLoss.toLocaleString()} men.${where}`);
+    if (!fought && c.ledBySultan && ctx.rng.chance(0.04)) s.flags.sultanKilledInBattle = true;
   }
-  return res.winner === 'a';
+  if (fought && o?.sultanFell) {
+    s.flags.sultanKilledInBattle = true;
+    log(ctx, 'battle', 'The Sultan\'s guard was overrun. He did not come back from the field.');
+  }
+  return won;
+}
+
+/** What follows a battle, by kind (shared by battles fought at once and battles the Sultan fought in person). */
+function afterBattle(ctx: TurnCtx, kind: PendingBattle['kind'], won: boolean) {
+  const s = ctx.s;
+  const c = s.campaign!;
+  const target = s.provinces[c.target];
+  const home = () => { c.phase = 'returning'; c.monthsLeftInPhase = Math.max(1, Math.ceil(target.travelMonths)); };
+  if (kind === 'relief') {
+    if (won) {
+      s.sieges = s.sieges.filter((x) => !(x.province === target.id && x.defender === 'ottoman'));
+      log(ctx, 'siege', `The siege of ${target.name} is raised.`);
+    }
+    home();
+  } else if (kind === 'field') {
+    if (won) beginSiege(ctx); else home();
+  } else if (!won) {
+    s.sieges = s.sieges.filter((x) => !(x.province === target.id && x.attacker === 'ottoman'));
+    home();
+    log(ctx, 'siege', `The siege of ${target.name} is broken.`);
+  }
+}
+
+/** A battle the Sultan was to fight: apply what happened on the field (or roll it if he left it to his pashas). */
+function resolvePendingBattle(ctx: TurnCtx) {
+  const s = ctx.s;
+  const pb = s.pendingBattle;
+  s.pendingBattle = null;
+  if (!pb || !s.campaign || s.campaign.target !== pb.province || !atWarWith(s, pb.enemy)) return;
+  let won: boolean;
+  if (pb.outcome) {
+    const o = pb.outcome;
+    won = applyCampaignBattle(ctx, pb.enemy, pb.enemyMen, pb.label, o.winner === 'ottoman', clamp(o.ourLoss, 0, 1), clamp(o.theirLoss, 0, 1), true, o);
+  } else {
+    const res = fieldBattle(pb.ours, pb.theirs, ctx.rng);
+    log(ctx, 'battle', `${pb.label}: the Sultan leaves the conduct of the battle to his pashas.`);
+    won = applyCampaignBattle(ctx, pb.enemy, pb.enemyMen, pb.label, res.winner === 'a', res.lossesA, res.lossesB, false);
+  }
+  afterBattle(ctx, pb.kind, won);
+}
+
+function beginSiege(ctx: TurnCtx) {
+  const s = ctx.s;
+  const c = s.campaign!;
+  const target = s.provinces[c.target];
+  const n = s.neighbours[target.owner as NeighbourId];
+  const blockade = !target.coastal || c.fleet >= Math.max(10, n.navy * 0.8) || (target.id === 'constantinople' && !!s.flags.bosporusFortress && c.fleet >= n.navy * 0.5);
+  s.sieges.push({
+    id: newId(s, 'siege'),
+    province: target.id,
+    attacker: 'ottoman',
+    defender: target.owner,
+    breach: 0,
+    defenders: target.garrison,
+    defenderSupply: target.id === 'constantinople' ? 5 : 4,
+    defenderMorale: 70,
+    months: 0,
+    assaultsFailed: 0,
+    attackers: campaignMen(c),
+    attackerGuns: c.guns,
+  });
+  s.flags[`blockade_${target.id}`] = blockade;
+  c.phase = 'besieging';
+  log(ctx, 'siege', `The siege of ${target.name} begins. ${target.garrison.toLocaleString()} defenders man walls of strength ${target.walls}.${target.coastal ? (blockade ? ' Our galleys close the sea.' : ' The sea remains open to the defenders.') : ''}`);
 }
 
 export function campaignMonth(ctx: TurnCtx) {
   const s = ctx.s;
+  if (s.pendingBattle) resolvePendingBattle(ctx);
   const c = s.campaign;
   if (!c) return;
   const target = s.provinces[c.target];
@@ -579,46 +658,21 @@ export function campaignMonth(ctx: TurnCtx) {
       // relieving a besieged Ottoman fortress
       const enemySiege = s.sieges.find((x) => x.province === target.id && x.defender === 'ottoman');
       if (enemySiege) {
-        const won = fightCampaignBattle(ctx, enemy, enemySiege.attackers, `Relief of ${target.name}`);
-        if (won) {
-          s.sieges = s.sieges.filter((x) => x.id !== enemySiege.id);
-          log(ctx, 'siege', `The siege of ${target.name} is raised.`);
-          c.phase = 'returning';
-          c.monthsLeftInPhase = Math.max(1, Math.ceil(target.travelMonths));
-        } else {
-          c.phase = 'returning';
-          c.monthsLeftInPhase = Math.max(1, Math.ceil(target.travelMonths));
-        }
+        const won = fightCampaignBattle(ctx, enemy, enemySiege.attackers, `Relief of ${target.name}`, 'relief');
+        if (won !== null) afterBattle(ctx, 'relief', won);
         break;
       }
       // the enemy field army may offer battle before the walls
       if (n.fieldArmy > campaignMen(c) * 0.25 && ctx.rng.chance(0.55)) {
         const men = Math.round(n.fieldArmy * 0.8);
-        const won = fightCampaignBattle(ctx, enemy, men, `Battle before ${target.name}`);
+        const won = fightCampaignBattle(ctx, enemy, men, `Battle before ${target.name}`, 'field');
+        if (won === null) break;
         if (!won) {
-          c.phase = 'returning';
-          c.monthsLeftInPhase = Math.max(1, Math.ceil(target.travelMonths));
+          afterBattle(ctx, 'field', false);
           break;
         }
       }
-      const blockade = !target.coastal || c.fleet >= Math.max(10, n.navy * 0.8) || (target.id === 'constantinople' && !!s.flags.bosporusFortress && c.fleet >= n.navy * 0.5);
-      s.sieges.push({
-        id: newId(s, 'siege'),
-        province: target.id,
-        attacker: 'ottoman',
-        defender: target.owner,
-        breach: 0,
-        defenders: target.garrison,
-        defenderSupply: target.id === 'constantinople' ? 5 : 4,
-        defenderMorale: 70,
-        months: 0,
-        assaultsFailed: 0,
-        attackers: campaignMen(c),
-        attackerGuns: c.guns,
-      });
-      s.flags[`blockade_${target.id}`] = blockade;
-      c.phase = 'besieging';
-      log(ctx, 'siege', `The siege of ${target.name} begins. ${target.garrison.toLocaleString()} defenders man walls of strength ${target.walls}.${target.coastal ? (blockade ? ' Our galleys close the sea.' : ' The sea remains open to the defenders.') : ''}`);
+      beginSiege(ctx);
       break;
     }
     case 'besieging': {
@@ -635,12 +689,10 @@ export function campaignMonth(ctx: TurnCtx) {
       if (relief && sg.months >= 1 && ctx.rng.chance(0.2)) {
         const men = Math.round(s.neighbours[relief].fieldArmy * 0.7);
         log(ctx, 'battle', `A relief army of ${s.neighbours[relief].name} (${men.toLocaleString()} men) falls on our siege lines.`);
-        const won = fightCampaignBattle(ctx, relief, men, `Relief battle at ${target.name}`);
+        const won = fightCampaignBattle(ctx, relief, men, `Relief battle at ${target.name}`, 'reliefArmy');
+        if (won === null) break;
         if (!won) {
-          s.sieges = s.sieges.filter((x) => x.id !== sg.id);
-          c.phase = 'returning';
-          c.monthsLeftInPhase = Math.max(1, Math.ceil(target.travelMonths));
-          log(ctx, 'siege', `The siege of ${target.name} is broken.`);
+          afterBattle(ctx, 'reliefArmy', false);
           break;
         }
       }

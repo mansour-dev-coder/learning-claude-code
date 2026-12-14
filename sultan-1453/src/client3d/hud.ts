@@ -99,6 +99,11 @@ export const HUD_CSS = `
 .s3 .prompt { left: 50%; transform: translateX(-50%); bottom: 168px; padding: 8px 14px; font-size: 14px; }
 .s3 .cer { left: 50%; transform: translateX(-50%); top: 122px; display: flex; gap: 8px; align-items: center; padding: 6px 10px; font-size: 14px; max-width: calc(100% - 20px); flex-wrap: wrap; justify-content: center; }
 .s3 .cer span { font-style: italic; color: var(--gold); }
+.s3 .battlecall { left: 50%; transform: translateX(-50%); top: 74px; display: flex; gap: 8px; align-items: center; padding: 8px 12px; max-width: min(760px, calc(100% - 20px)); flex-wrap: wrap; justify-content: center; border-color: #c9a227; background: rgba(60,14,10,0.92); z-index: 6; }
+.s3 .battlecall b { color: var(--gold); }
+.s3 .battlecall button { padding: 6px 12px; }
+.s3 .practice { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 4px 2px; }
+.s3 .practice button { padding: 7px 10px; }
 .s3 .cer button { padding: 6px 10px; font-size: 13px; }
 .s3 .dlg { left: 50%; transform: translateX(-50%); bottom: 150px; width: min(640px, calc(100% - 20px)); max-height: 58%; display: flex; flex-direction: column; z-index: 4; }
 .s3 .dlg .pbody { font: 15.5px/1.5 var(--body); }
@@ -202,6 +207,7 @@ export const HUD_CSS = `
   .s3 .dlg { bottom: 200px; max-height: 50%; }
   .s3 .prompt { bottom: 198px; font-size: 13px; padding: 6px 10px; }
   .s3 .cer { top: 64px; font-size: 12px; }
+  .s3 .battlecall { top: auto; bottom: 200px; font-size: 13px; }
 }
 `;
 
@@ -233,6 +239,7 @@ export const HUD_HTML = `
 <div class="panel tip" id="s3-tip" hidden></div>
 <div class="panel placebar" id="s3-place" hidden><b id="s3-room">The palace</b><button data-room="divan">Divan</button><button data-room="treasury">Treasury</button><button data-room="harem">Harem</button><button data-room="gate">Gate</button><span class="hint">WASD or tap to walk · drag to turn · E or tap a person to speak</span></div>
 <div class="panel prompt" id="s3-prompt" hidden></div>
+<div class="panel battlecall" id="s3-battle" hidden></div>
 <div class="panel cer" id="s3-cer" hidden><span id="s3-cer-t"></span><button id="s3-cer-next">Next minister</button><button id="s3-cer-rise">Rise from the throne</button></div>
 <section class="panel dlg" id="s3-dlg" hidden><div class="phead"><h3 id="s3-dlg-name"></h3><button id="s3-dlg-x" aria-label="Close">×</button></div><div class="pbody" id="s3-dlg-body"></div></section>
 <div class="panel legend" id="s3-legend" hidden></div>
@@ -246,6 +253,8 @@ export const HUD_HTML = `
         <button id="s3-m-cont" class="big" hidden><b>Continue</b><span id="s3-cont-note"></span></button>
         <button id="s3-m-camp" class="big primary"><b>Campaign</b><span>Mehmed II, 1451–1481: nine missions</span></button>
         <button id="s3-m-sand" class="big"><b>Sandbox</b><span id="s3-sand-note">Free play from any reign</span></button>
+        <button id="s3-m-battle" class="big"><b>Field battle</b><span>Command the army yourself in a practice battle</span></button>
+        <div id="s3-practice" class="practice" hidden><span>Against:</span><button data-enemy="hungary">Hunyadi’s Hungarians</button><button data-enemy="karaman">the Karamanids</button><button data-enemy="venice">the Venetians</button><button data-enemy="albania">Skanderbeg’s Albanians</button></div>
       </div>
       <p id="s3-ai" class="fine"></p>
     </section>

@@ -20,6 +20,8 @@ export interface Oracle {
   parse(state: GameState, text: string, pending: Action[]): Promise<ParseResult>;
   /** Free speech with a courtier, in character. Returns null when Claude is unavailable. */
   converse(state: GameState, speaker: Speaker, history: Turn[], text: string, onText: (text: string) => void): Promise<string | null>;
+  /** On the battlefield: Claude turns the Sultan's words into commands. Returns raw JSON ({commands, reply}) or null. */
+  battle?(brief: string, text: string): Promise<unknown | null>;
 }
 
 /** The engine's own account of the month without the Divan (the HUD shows dilemmas as cards). */
@@ -76,6 +78,13 @@ export function httpOracle(base = ''): Oracle {
       } catch (e) {
         return { actions: [], reply: `The secretary is unavailable (${(e as Error).message}). Use the Divan buttons.` };
       }
+    },
+    async battle(brief, text) {
+      try {
+        const res = await fetch(`${base}/api/battle`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ brief, text }) });
+        if (!res.ok) return null;
+        return await res.json();
+      } catch { return null; }
     },
     async converse(state, speaker, history, text, onText) {
       try {

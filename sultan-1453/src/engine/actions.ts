@@ -1,6 +1,6 @@
 // The complete set of orders a Sultan can give. This union is the target schema for the LLM's
 // command-parsing tool (Phase 2): the model may only *propose* Actions; the engine validates and applies them.
-import type { MinisterRole, NeighbourId } from './types';
+import type { BattleOutcome, MinisterRole, NeighbourId } from './types';
 import { C } from './constants';
 import { LAW_BY_ID } from './data/laws';
 import { PROJECT_BY_ID } from './data/projects';
@@ -37,6 +37,7 @@ export type Action =
   | { type: 'audit' }
   | { type: 'sendEmbassy'; target: NeighbourId; gift: number }
   | { type: 'grantTimars'; province: string }
+  | { type: 'fightBattle'; battleId: string; outcome: BattleOutcome }
   | { type: 'endTurn' };
 
 export interface ActionResult {
@@ -64,6 +65,15 @@ export function applyAction(ctx: TurnCtx, a: Action): ActionResult {
       if (!r.ok) return fail(r.reason!);
       s.pendingDilemmas = s.pendingDilemmas.filter((x) => x.id !== d.id);
       return ok(`${d.title} → ${r.label}`);
+    }
+    case 'fightBattle': {
+      // the Sultan fought the pending battle in person; the campaign applies the result this month
+      const pb = s.pendingBattle;
+      if (!pb || pb.id !== a.battleId) return fail('there is no such battle waiting');
+      const o = a.outcome;
+      if (!o || (o.winner !== 'ottoman' && o.winner !== 'enemy')) return fail('no outcome given');
+      pb.outcome = { winner: o.winner, ourLoss: clamp(Number(o.ourLoss) || 0, 0, 1), theirLoss: clamp(Number(o.theirLoss) || 0, 0, 1), sultanFell: !!o.sultanFell, withdrew: !!o.withdrew };
+      return ok(`${pb.label}: ${o.winner === 'ottoman' ? 'won' : o.withdrew ? 'broken off' : 'lost'} on the field`);
     }
     case 'setTax': {
       if (a.tax === 'cizye') {

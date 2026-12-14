@@ -12,6 +12,7 @@ import MINISTERS from '../src/llm/prompts/ministers.md';
 import PARSER from '../src/llm/prompts/parser.md';
 import AUDIENCE from '../src/llm/prompts/audience.md';
 import { audienceBrief, audienceInput } from '../src/llm/converse';
+import { battlePrompt } from '../src/client3d/battle/commands';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 declare const claude: any;
@@ -51,6 +52,9 @@ function sampleOracle(sample: any): Oracle {
       } catch (e: any) {
         return { actions: [], reply: e?.code === 'invalid_json' ? 'The secretary could not make that out. Rephrase, or use the Divan buttons.' : `The secretary is unavailable (${e?.code ?? 'error'}).` };
       }
+    },
+    async battle(brief, text) {
+      try { return await sample.json(battlePrompt(brief, text), { model: MODEL, modelTier: 'default', effort: 'low', cache: false }); } catch { return null; }
     },
     async converse(state, speaker, history, text, onText) {
       const input = `${AUDIENCE}\n\n${MINISTERS}\n\n=====\n\n${audienceBrief(state, speaker)}\n\n=====\n\n${audienceInput(history, text)}`;

@@ -36,7 +36,7 @@ describe('treasury size and faction pressure', () => {
     const ctx: TurnCtx = { s, rng: new Rng(4), facts: [] };
     startCampaign(ctx, { target: 'kruje' });
     let won = false;
-    for (let i = 0; i < 20 && !won; i++) won = fightCampaignBattle(ctx, 'albania', 500, 'Skirmish');
+    for (let i = 0; i < 20 && !won; i++) won = fightCampaignBattle(ctx, 'albania', 500, 'Skirmish', 'field') === true;
     expect(won).toBe(true);
     expect(s.scheduled.some((x) => x.ref === 'victoryDonative')).toBe(true);
   });

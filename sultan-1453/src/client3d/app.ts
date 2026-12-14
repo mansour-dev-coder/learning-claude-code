@@ -22,6 +22,9 @@ import { playCinematic, type CinematicSpec } from './cinematic';
 import { provinceActions } from './provinceActions';
 import { TUTORIAL, type TutorialEvent } from './tutorial';
 import { createAudience } from './audience';
+import { openBattle } from './battle/ui';
+import type { BattleSetup } from './battle/sim';
+import type { BattleSide, PendingBattle } from '../engine/types';
 
 const MOOD = (v: number) => (v >= 75 ? 'devoted' : v >= 60 ? 'content' : v >= 45 ? 'uneasy' : v >= 30 ? 'resentful' : 'mutinous');
 const FL: Record<string, string> = { janissaries: 'Janissaries', ulema: 'Ulema', rumelianBeys: 'Rumelian beys', anatolianBeys: 'Anatolian beys', harem: 'Harem', merchants: 'Merchants', millets: 'Christian millets' };
@@ -144,6 +147,10 @@ export function mountGame(root: HTMLElement, opts: MountOptions) {
       const d = s.pendingDilemmas.find((x) => x.id === o.dilemmaId);
       return `${d?.title ?? 'Dilemma'}: ${d?.options.find((x) => x.id === o.optionId)?.label ?? o.optionId}`;
     }
+    if (o.type === 'fightBattle') {
+      const pb = s.pendingBattle;
+      return `${pb?.label ?? 'Battle'}: ${o.outcome.winner === 'ottoman' ? 'victory' : o.outcome.withdrew ? 'withdrawal' : 'defeat'} on the field (ours −${Math.round(o.outcome.ourLoss * 100)}%, theirs −${Math.round(o.outcome.theirLoss * 100)}%)`;
+    }
     return describeAction(o).replace(/[{}"]/g, '').replace(/,/g, ', ').replace(/type:/, '');
   };
 
@@ -180,6 +187,80 @@ export function mountGame(root: HTMLElement, opts: MountOptions) {
     palace.setState(game.state, answeredSet());
     if (talking) renderDialogue(talking);
     renderObjectives();
+    renderBattleCall();
+  };
+
+  // ── battles the Sultan fights in person ──
+  let skippedBattle: string | null = null;
+  const battleSetup = (s: GameState, pb: PendingBattle): BattleSetup => ({
+    title: pb.label,
+    enemy: pb.enemy,
+    enemyName: s.neighbours[pb.enemy].name,
+    enemyRuler: s.neighbours[pb.enemy].ruler,
+    sultanName: s.sultan.name.split(' ')[0],
+    ours: pb.ours,
+    theirs: pb.theirs,
+    seed: [...pb.id].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, s.turn * 7919),
+    enemyAttacks: pb.kind === 'reliefArmy',
+  });
+  const menOf = (x: BattleSide) => Math.round(x.infantry + x.cavalry + x.levy);
+  const renderBattleCall = () => {
+    const el = $('s3-battle');
+    const s = game?.state;
+    const pb = s?.pendingBattle;
+    const fought = pb && game!.orders.some((o) => o.type === 'fightBattle' && o.battleId === pb.id);
+    if (!s || !pb || s.status !== 'active' || skippedBattle === pb.id) { el.hidden = true; return; }
+    el.hidden = false;
+    if (fought) {
+      const o = game!.orders.find((x) => x.type === 'fightBattle' && x.battleId === pb.id) as Extract<Action, { type: 'fightBattle' }>;
+      el.innerHTML = `<span>⚔ <b>${esc(pb.label)}</b>: ${o.outcome.winner === 'ottoman' ? 'won on the field' : o.outcome.withdrew ? 'broken off' : 'lost'}. The consequences follow at the end of the month.</span>`;
+      return;
+    }
+    el.innerHTML = `<span>⚔ <b>${esc(pb.label)}</b> — ${menOf(pb.ours).toLocaleString()} of ours against ${menOf(pb.theirs).toLocaleString()} ${esc(s.neighbours[pb.enemy].name)}. The Sultan leads in person.</span><button class="primary" id="s3-battle-go">Take the field</button><button id="s3-battle-no">Leave it to the pashas</button>`;
+    $('s3-battle-go').onclick = () => fight(pb);
+    $('s3-battle-no').onclick = () => { skippedBattle = pb.id; flash('The pashas will fight the battle; its outcome is decided at the end of the month.'); renderBattleCall(); };
+  };
+  let inBattle = false;
+  const enterBattle = (setup: BattleSetup, practice: boolean, done: (r: Parameters<Parameters<typeof openBattle>[1]['onDone']>[0]) => void) => {
+    if (inBattle) return;
+    inBattle = true;
+    closeDialogue();
+    closeProvince();
+    scene.setActive(false);
+    palace.setActive(false);
+    openBattle(root, {
+      setup, practice,
+      oracle: { online: oracle.online, battle: oracle.battle?.bind(oracle) },
+      onDone: (r) => {
+        inBattle = false;
+        scene.setActive(!inPalace);
+        palace.setActive(inPalace);
+        done(r);
+      },
+    });
+  };
+  const fight = (pb: PendingBattle) => {
+    if (!game) return;
+    enterBattle(battleSetup(game.state, pb), false, (r) => {
+      if (!r) { skippedBattle = pb.id; flash('The pashas will fight the battle; its outcome is decided at the end of the month.'); renderBattleCall(); return; }
+      addOrders([{ type: 'fightBattle', battleId: pb.id, outcome: { winner: r.winner, ourLoss: r.ourLoss, theirLoss: r.theirLoss, sultanFell: r.sultanFell, withdrew: r.withdrew } }], r.winner === 'ottoman' ? `${pb.label}: victory. It enters the chronicle at the end of the month.` : `${pb.label}: ${r.withdrew ? 'the army withdrew' : 'defeat'}.`);
+    });
+  };
+  const PRACTICE: Record<string, { name: string; ruler: string; side: BattleSide }> = {
+    hungary: { name: 'Hungarian', ruler: 'Hunyadi', side: { infantry: 7000, cavalry: 5000, levy: 12000, guns: 10, quality: 0.85, leadership: 8, morale: 68 } },
+    karaman: { name: 'Karamanid', ruler: 'İbrahim Bey', side: { infantry: 4000, cavalry: 3000, levy: 11000, guns: 2, quality: 0.65, leadership: 5, morale: 62 } },
+    venice: { name: 'Venetian', ruler: 'the Captain-General', side: { infantry: 6000, cavalry: 3000, levy: 6000, guns: 10, quality: 0.8, leadership: 6, morale: 64 } },
+    albania: { name: 'Albanian', ruler: 'Skanderbeg', side: { infantry: 3000, cavalry: 3500, levy: 4500, guns: 0, quality: 0.85, leadership: 9, morale: 75 } },
+  };
+  const practice = (enemy: string) => {
+    const p = PRACTICE[enemy];
+    const s = game?.state;
+    const timar = s ? Object.values(s.army.timariots).reduce((a, b) => a + b, 0) : 18000;
+    const ours: BattleSide = s
+      ? { infantry: Math.round(s.army.janissaries * 0.85), cavalry: Math.round(s.army.palaceCavalry * 0.85), levy: Math.round(timar * 0.6), guns: Math.min(12, Math.round(s.army.artillery.guns * 0.3)), quality: 1, leadership: s.sultan.martial, morale: 72 }
+      : { infantry: 5000, cavalry: 2500, levy: 16000, guns: 8, quality: 1, leadership: 7, morale: 72 };
+    $('s3-start').hidden = true;
+    enterBattle({ title: `A field exercise against the ${p.name}s`, enemy: enemy as NeighbourId, enemyName: p.name, enemyRuler: p.ruler, sultanName: s?.sultan.name.split(' ')[0] ?? 'Mehmed', ours, theirs: p.side, seed: Math.floor(Math.random() * 1e9) }, true, () => showMenu('main'));
   };
 
   // ── the palace ──
@@ -584,6 +665,7 @@ export function mountGame(root: HTMLElement, opts: MountOptions) {
   root.querySelector('.map')!.addEventListener('pointermove', (e) => { pointer = { x: (e as PointerEvent).clientX, y: (e as PointerEvent).clientY }; });
 
   const start = async (g: SaveGame, fresh: boolean) => {
+    g.state.flags.tacticalBattles = true; // the Sultan may fight his battles in person in this client
     game = g;
     $('s3-start').hidden = true;
     $('s3-res').hidden = true;
@@ -646,6 +728,8 @@ export function mountGame(root: HTMLElement, opts: MountOptions) {
   };
   $('s3-m-camp').onclick = () => showMenu('camp');
   $('s3-m-sand').onclick = () => { if (sandboxUnlocked(progress)) showMenu('sand'); };
+  $('s3-m-battle').onclick = () => { const b = $('s3-practice'); b.hidden = !b.hidden; };
+  root.querySelectorAll<HTMLButtonElement>('#s3-practice button[data-enemy]').forEach((b) => (b.onclick = () => practice(b.dataset.enemy!)));
   $('s3-camp-back').onclick = () => showMenu('main');
   $('s3-sand-back').onclick = () => showMenu('main');
   $('s3-brief-back').onclick = () => showMenu('camp');
@@ -662,7 +746,7 @@ export function mountGame(root: HTMLElement, opts: MountOptions) {
   // fps readout (toggle with F)
   const fpsEl = $('s3-fps');
   let showFps = false;
-  window.addEventListener('keydown', (e) => { if (e.key === 'f' && document.activeElement?.tagName !== 'INPUT') { showFps = !showFps; fpsEl.textContent = ''; } });
+  window.addEventListener('keydown', (e) => { if (e.key === 'f' && document.activeElement?.tagName !== 'INPUT' && !inBattle) { showFps = !showFps; fpsEl.textContent = ''; } });
   setInterval(() => { if (showFps) fpsEl.textContent = `${scene.fps()} fps`; }, 500);
 
   // ── boot ──
@@ -670,6 +754,7 @@ export function mountGame(root: HTMLElement, opts: MountOptions) {
     progress = (await opts.storage.loadProgress?.()) ?? newProgress();
     const saved = opts.resume ?? (await opts.storage.load());
     if (saved?.state) {
+      saved.state.flags.tacticalBattles = true;
       game = saved;
       if (opts.resume) { void start(saved, false); return; }
       scene.setState(saved.state, true);
@@ -688,6 +773,8 @@ export function mountGame(root: HTMLElement, opts: MountOptions) {
     get game() { return game; },
     get scene() { return scene; },
     get palace() { return palace; },
+    /** Test hook: open a practice battle. */
+    practice,
     dispose() { scene.dispose(); root.innerHTML = ''; },
   };
 }
