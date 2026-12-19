@@ -351,3 +351,30 @@ Each entry is something I decided without asking you. To override one, tell me i
     - Offline, or if the call fails, a local keyword parser handles the common verbs: hold, advance, charge, attack, go round left or right, harass, fall back, fire, hold fire.
     - Buttons and target picking work without any language model at all.
 86. **Practice battles.** Menu → Field battle offers four preset engagements against Hungary, Karaman, Venice and Albania. They have no effect on the campaign.
+87. **Layout follows measured sizes, not fixed offsets.** Panels used to be placed 74 px from the top and 150 px from the bottom. At split-pane widths the HUD wraps to two rows, and the order bar grows with its chips, so:
+    - the mission panel covered the Chronicle's and the Divan's text, so they showed headings only;
+    - the palace's room bar hid under the HUD;
+    - on the battlefield, the unit cards covered the written-order box.
+
+    The fix:
+    - `--top`, `--side-top`, `--sheet-b` and `--place-b` are measured with a ResizeObserver from the HUD, the room bar and the order bar.
+    - The mission panel steps aside while the Chronicle is open (desktop) or while any sheet is open (narrow screens).
+    - The battle screen's bottom area is a single flex dock: deployment, target prompt and order bar on the left, dispatches on the right, cards below. Nothing in it overlaps and nothing covers the enemy's lines; the dispatches fold.
+88. **Lost graphics contexts are shown, not silent.** A flat blue palace that ignores room changes is what a lost WebGL context looks like: the HUD's background shows through an empty canvas. Browsers drop contexts on GPU resets, after sleep, or when too many are alive, dropping the oldest (the map's and the palace's) first.
+    - The battlefield now releases its context on close (`forceContextLoss`) instead of waiting for garbage collection.
+    - The map, palace and battlefield each show an overlay when their context is lost. If the browser does not restore it within 4 s, the overlay offers "Reload the game"; the save already holds the month's recorded orders.
+
+    A headless browser could not reproduce the loss itself after a battle, so this addresses the likely cause and makes any recurrence visible, rather than claiming a proven fix.
+89. **Empty, loading and error states.**
+    - Divan with no matters: says so and points to the order bar.
+    - Chronicle with nothing written: says the chronicle is written at month's end.
+    - A failed narration: an error that says the month's results stand.
+    - Palace: "Loading the court's figures and textures…" in the room bar, then a notice if the files are unavailable and the simplified figures are in use.
+90. **Battle accounting.** Every man who takes the field ends in exactly one bucket: killed in the fighting, lost covering a withdrawal or in the pursuit, scattered (alive, rejoins), or still in the ranks. Tests check that these sum to the men who took the field. Only killed + retreat losses go to the campaign.
+    - The live bar now reads "in ranks (+running), fallen". The old figure (ranks + running) silently dropped regiments that had left the field, so it never matched the report.
+    - Withdrawing costs a quarter of every regiment in contact (the rearguard) plus 2% of the rest, or 10% of regiments already running. The confirm button now shows that cost before it is paid.
+    - Playtest: live 18,944 of 19,991 against a report of 2,442 fallen. About 1,047 had fallen or scattered before the order; the rest is the withdrawal's cost. A regiment locked in melee alone gives up about 1,000.
+91. **Couriers and rallies made visible.**
+    - Each order logs its courier: regiment, order, target and seconds to arrival (battle time), then "order received" on arrival. A courier reaching a running regiment is reported as lost.
+    - Cards show "✉ order → target · N s" while a courier rides, and "charging → target" once it arrives.
+    - Running regiments say whether and how they will rally: no enemy within 70 paces, morale back to 45, more than 40% of the men left, twice as fast near the Sultan, never for the guard.

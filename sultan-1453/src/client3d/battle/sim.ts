@@ -61,7 +61,7 @@ export interface Unit {
   quietT: number; // seconds since last loss
   contacts: string[];
   taken: number; dealt: number; // recent (decaying) losses taken/dealt
-  courier: { order: Order; initiative: boolean; fireAtWill?: boolean; at: number } | null;
+  courier: { order: Order; initiative: boolean; fireAtWill?: boolean; at: number; sent: number } | null;
   kills: number;
   aiT: number;
   speedNow: number;
@@ -73,6 +73,8 @@ export type BattleEvent =
   | { kind: 'charge'; unit: string; target: string }
   | { kind: 'rout'; unit: string }
   | { kind: 'rally'; unit: string }
+  /** a courier reached the regiment (lost: it found the men running, and the order came to nothing) */
+  | { kind: 'courier'; unit: string; lost: boolean }
   | { kind: 'fled'; unit: string }
   | { kind: 'destroyed'; unit: string }
   | { kind: 'loss'; unit: string; n: number }
@@ -92,12 +94,26 @@ export interface BattleSetup {
   enemyAttacks?: boolean;
 }
 
+/**
+ * Where every man who took the field ended up. killed + retreat + scattered + standing = took the field.
+ * Only killed and retreat are carried to the campaign as losses (ourLoss/theirLoss); scattered men
+ * (regiments that ran off the field, or were broken up) find their standards again after the battle.
+ */
+export interface Ledger { took: number; killed: number; retreat: number; scattered: number; standing: number }
+
 export interface BattleResult extends BattleOutcome {
+  /** killed + retreat, the men carried to the campaign as lost */
   ourDead: number; theirDead: number; ourMen: number; theirMen: number;
+  ours: Ledger; theirs: Ledger;
   summary: string;
 }
 
 export const FIELD = { w: 640, d: 460 };
+/** A courier's ride from the Sultan to a regiment d metres away, in battle seconds. */
+export const courierDelay = (d: number) => 0.8 + d / 70;
+/** A running regiment re-forms when no enemy is within this distance and its morale climbs back to RALLY_MORALE. */
+export const RALLY_CLEAR = 70;
+export const RALLY_MORALE = 45;
 export const DEPLOY = { z0: 55, z1: 215 };
 const KM = 0.0085; // melee: men struck per man per second at parity
 const DT = 0.1;
@@ -253,7 +269,10 @@ export class BattleSim {
   events: BattleEvent[] = [];
   result: BattleResult | null = null;
   stance: 'attack' | 'defend';
+  /** all men lost so far (killed in the fighting + cut down covering a withdrawal or in the pursuit) */
   dead = { ottoman: 0, enemy: 0 };
+  /** of which: lost after the fighting, in the rearguard of a withdrawal or the pursuit */
+  retreatLost = { ottoman: 0, enemy: 0 };
   men0 = { ottoman: 0, enemy: 0 };
   private acc = 0;
   private rng: Rng;
@@ -281,6 +300,33 @@ export class BattleSim {
     }, 0);
   }
   strength(side: Side) { return this.units.filter((u) => u.side === side && this.alive(u)).reduce((a, u) => a + u.men, 0); }
+  /** Men still in the ranks (fighting), running (routing), and off the field or broken up (fled, destroyed remnants). */
+  tally(side: Side) {
+    let ranks = 0, running = 0, gone = 0;
+    for (const u of this.units) if (u.side === side) {
+      if (this.fighting(u)) ranks += u.men; else if (u.state === 'routing') running += u.men; else gone += u.men;
+    }
+    return { ranks, running, gone, dead: this.dead[side] };
+  }
+  /** What a withdrawal now would cost: the rearguard in contact (a quarter of each engaged regiment), then the pursuit. */
+  withdrawCost() {
+    let n = 0;
+    for (const u of this.units) {
+      if (u.side !== 'ottoman' || u.state === 'destroyed') continue;
+      const rear = this.alive(u) && u.contacts.length ? u.men * 0.25 : 0;
+      n += rear + (u.men - rear) * (u.state === 'routing' ? 0.1 : 0.02);
+    }
+    return Math.round(n);
+  }
+  /** Whether and how a running regiment can rally (see spirit()). */
+  rallyInfo(u: Unit): { can: boolean; why: string } {
+    if (u.state !== 'routing') return { can: false, why: '' };
+    if (u.general) return { can: false, why: 'the guard does not re-form once broken' };
+    if (u.men <= u.men0 * 0.4) return { can: false, why: 'too few men left to re-form' };
+    const near = this.nearestEnemy(u);
+    if (near && Math.hypot(near.x - u.x, near.z - u.z) <= RALLY_CLEAR) return { can: true, why: `pursued by the ${near.name}; they re-form only once clear` };
+    return { can: true, why: `re-forming: morale ${Math.round(u.morale)} of ${RALLY_MORALE}${this.aura(u) ? ', quicker near the Sultan' : ''}` };
+  }
 
   private emit(e: BattleEvent) { this.events.push(e); }
   private msg(text: string, tone: 'good' | 'bad' | 'info' = 'info') { this.emit({ kind: 'msg', text, tone }); }
@@ -305,8 +351,8 @@ export class BattleSim {
     if (this.phase === 'deploy' && order.type === 'move') { this.deploy(u, order.x, order.z); return; }
     const s = this.sultan;
     const d = s && this.alive(s) ? Math.hypot(u.x - s.x, u.z - s.z) : 200;
-    const delay = opts.instant || u === s ? 0 : 0.8 + d / 70;
-    u.courier = { order, initiative: opts.initiative ?? false, fireAtWill: opts.fireAtWill, at: this.t + delay };
+    const delay = opts.instant || u === s ? 0 : courierDelay(d);
+    u.courier = { order, initiative: opts.initiative ?? false, fireAtWill: opts.fireAtWill, at: this.t + delay, sent: this.t };
   }
 
   setFire(u: Unit, on: boolean) { u.fireAtWill = on; }
@@ -321,7 +367,7 @@ export class BattleSim {
   withdraw() {
     if (this.phase !== 'battle' && this.phase !== 'deploy') return;
     // the rearguard covers the retreat; men caught in contact are lost
-    for (const u of this.units) if (u.side === 'ottoman' && this.alive(u) && u.contacts.length) { const l = u.men * 0.25; u.men -= l; this.dead.ottoman += l; }
+    for (const u of this.units) if (u.side === 'ottoman' && this.alive(u) && u.contacts.length) { const l = u.men * 0.25; u.men -= l; this.dead.ottoman += l; this.retreatLost.ottoman += l; }
     this.finish('enemy', true);
   }
 
@@ -330,6 +376,7 @@ export class BattleSim {
     const live = this.units.filter((u) => this.alive(u));
     // couriers arrive
     for (const u of live) if (u.courier && this.t >= u.courier.at) {
+      this.emit({ kind: 'courier', unit: u.id, lost: u.state === 'routing' });
       if (u.state !== 'routing') {
         u.order = u.courier.order;
         u.initiative = u.courier.initiative;
@@ -599,10 +646,10 @@ export class BattleSim {
     const st = STATS[u.kind];
     if (u.state === 'routing') {
       const near = this.nearestEnemy(u);
-      const safe = !near || Math.hypot(near.x - u.x, near.z - u.z) > 70;
+      const safe = !near || Math.hypot(near.x - u.x, near.z - u.z) > RALLY_CLEAR;
       if (safe) {
         u.morale += (this.aura(u) ? 3 : 1.5) * DT;
-        if (u.morale >= 45 && u.men > u.men0 * 0.4 && !u.general) {
+        if (u.morale >= RALLY_MORALE && u.men > u.men0 * 0.4 && !u.general) {
           u.state = 'ready';
           u.moraleMax = Math.max(30, u.moraleMax - 15);
           u.morale = Math.min(u.morale, u.moraleMax);
@@ -762,6 +809,14 @@ export class BattleSim {
     }
   }
 
+  private ledger(side: Side): Ledger {
+    const t = this.tally(side);
+    const r = Math.round;
+    const took = r(this.men0[side]), killed = r(this.dead[side] - this.retreatLost[side]), retreat = r(this.retreatLost[side]), standing = r(t.ranks);
+    // whatever is left over is the scattered: running or off the field, but alive (rounding lands here too)
+    return { took, killed, retreat, standing, scattered: Math.max(0, took - killed - retreat - standing) };
+  }
+
   private finish(winner: Side, withdrew: boolean) {
     if (this.phase === 'over') return;
     this.phase = 'over';
@@ -771,7 +826,7 @@ export class BattleSim {
       if (u.side !== loser || u.state === 'destroyed') continue;
       const share = withdrew ? (u.state === 'routing' ? 0.1 : 0.02) : u.state === 'routing' ? 0.12 : u.state === 'fled' ? 0.05 : 0.06;
       const l = u.men * share;
-      u.men -= l; this.dead[loser] += l;
+      u.men -= l; this.dead[loser] += l; this.retreatLost[loser] += l;
     }
     const sultan = this.sultan;
     const sultanFell = !!sultan && sultan.state === 'destroyed' && this.rng.chance(0.6);
@@ -783,6 +838,7 @@ export class BattleSim {
       ourLoss: Math.min(1, ourLoss), theirLoss: Math.min(1, theirLoss),
       ourDead: Math.round(this.dead.ottoman), theirDead: Math.round(this.dead.enemy),
       ourMen: this.men0.ottoman, theirMen: this.men0.enemy,
+      ours: this.ledger('ottoman'), theirs: this.ledger('enemy'),
       summary: won ? `The ${this.setup.enemyName} army is broken and the field is ours.` : withdrew ? 'The Sultan orders the retreat; the army leaves the field in order.' : `The army is beaten and streams from the field.`,
     };
     this.emit({ kind: 'end' });

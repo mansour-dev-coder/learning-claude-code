@@ -35,14 +35,14 @@ export const HUD_CSS = `
 .s3 .phead h3 small { font: 500 13px var(--ui); color: var(--muted); margin-left: 8px; letter-spacing: 0; }
 .s3 .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--gold); margin-left: 8px; vertical-align: 2px; }
 .s3 .dot[hidden] { display: none; }
-.s3 .legend { left: max(10px, env(safe-area-inset-left, 0px)); bottom: 150px; width: min(280px, calc(100% - 20px)); padding: 10px 12px; display: grid; gap: 5px; font-size: 13px; z-index: 3; }
+.s3 .legend { left: max(10px, env(safe-area-inset-left, 0px)); bottom: var(--sheet-b, 150px); width: min(280px, calc(100% - 20px)); padding: 10px 12px; display: grid; gap: 5px; font-size: 13px; z-index: 3; }
 .s3 .legend .sw { display: inline-block; width: 14px; height: 14px; border-radius: 3px; margin-right: 8px; vertical-align: -2px; border: 1px solid rgba(255,255,255,.35); }
 .s3 .legend .sub { color: var(--muted); margin-left: 4px; }
 .s3 .legend .kind { display: flex; gap: 8px; align-items: center; color: var(--muted); }
 
 /* side panels */
-.s3 .divan { top: 74px; right: max(10px, env(safe-area-inset-right, 0px)); bottom: 150px; width: 360px; display: flex; flex-direction: column; }
-.s3 .chron { top: 74px; left: max(10px, env(safe-area-inset-left, 0px)); bottom: 150px; width: 420px; display: flex; flex-direction: column; }
+.s3 .divan { top: var(--side-top, 74px); right: max(10px, env(safe-area-inset-right, 0px)); bottom: var(--sheet-b, 150px); width: 360px; display: flex; flex-direction: column; }
+.s3 .chron { top: var(--side-top, 74px); left: max(10px, env(safe-area-inset-left, 0px)); bottom: var(--sheet-b, 150px); width: 420px; display: flex; flex-direction: column; }
 .s3 .phead { display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; border-bottom: 1px solid var(--line); }
 .s3 .phead h3 { font-size: 17px; color: var(--gold); }
 .s3 .pbody { overflow-y: auto; padding: 12px 14px; display: grid; gap: 12px; align-content: start; }
@@ -93,19 +93,19 @@ export const HUD_CSS = `
 .s3 .start p { margin: 0; color: #d6dce6; }
 .s3 .start label { display: grid; gap: 5px; font-size: 13px; color: var(--muted); }
 .s3 .start select, .s3 .start input { width: 100%; font: 15px var(--ui); color: var(--ink); background: rgba(0,0,0,.35); border: 1px solid var(--line); border-radius: 7px; padding: 9px; }
-.s3 .placebar { left: 50%; transform: translateX(-50%); top: 74px; display: flex; gap: 6px; align-items: center; padding: 6px 8px; flex-wrap: wrap; justify-content: center; max-width: calc(100% - 20px); }
+.s3 .placebar { left: 50%; transform: translateX(-50%); top: var(--top, 74px); z-index: 3; display: flex; gap: 6px; align-items: center; padding: 6px 8px; flex-wrap: wrap; justify-content: center; max-width: calc(100% - 20px); }
 .s3 .placebar b { font: 700 15px var(--display); color: var(--gold); margin: 0 6px; }
 .s3 .placebar button { padding: 6px 10px; font-size: 13px; }
-.s3 .prompt { left: 50%; transform: translateX(-50%); bottom: 168px; padding: 8px 14px; font-size: 14px; }
-.s3 .cer { left: 50%; transform: translateX(-50%); top: 122px; display: flex; gap: 8px; align-items: center; padding: 6px 10px; font-size: 14px; max-width: calc(100% - 20px); flex-wrap: wrap; justify-content: center; }
+.s3 .prompt { left: 50%; transform: translateX(-50%); bottom: calc(var(--sheet-b, 150px) + 18px); padding: 8px 14px; font-size: 14px; }
+.s3 .cer { left: 50%; transform: translateX(-50%); top: var(--side-top, 122px); display: flex; gap: 8px; align-items: center; padding: 6px 10px; font-size: 14px; max-width: calc(100% - 20px); flex-wrap: wrap; justify-content: center; }
 .s3 .cer span { font-style: italic; color: var(--gold); }
-.s3 .battlecall { left: 50%; transform: translateX(-50%); top: 74px; display: flex; gap: 8px; align-items: center; padding: 8px 12px; max-width: min(760px, calc(100% - 20px)); flex-wrap: wrap; justify-content: center; border-color: #c9a227; background: rgba(60,14,10,0.92); z-index: 6; }
+.s3 .battlecall { left: 50%; transform: translateX(-50%); top: var(--side-top, 74px); display: flex; gap: 8px; align-items: center; padding: 8px 12px; max-width: min(760px, calc(100% - 20px)); flex-wrap: wrap; justify-content: center; border-color: #c9a227; background: rgba(60,14,10,0.92); z-index: 6; }
 .s3 .battlecall b { color: var(--gold); }
 .s3 .battlecall button { padding: 6px 12px; }
 .s3 .practice { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 4px 2px; }
 .s3 .practice button { padding: 7px 10px; }
 .s3 .cer button { padding: 6px 10px; font-size: 13px; }
-.s3 .dlg { left: 50%; transform: translateX(-50%); bottom: 150px; width: min(640px, calc(100% - 20px)); max-height: 58%; display: flex; flex-direction: column; z-index: 4; }
+.s3 .dlg { left: 50%; transform: translateX(-50%); bottom: var(--sheet-b, 150px); width: min(640px, calc(100% - 20px)); max-height: 58%; display: flex; flex-direction: column; z-index: 4; }
 .s3 .dlg .pbody { font: 15.5px/1.5 var(--body); }
 .s3 .dlg .speech { margin: 0; }
 .s3 .dlg .who2 { color: var(--muted); font: 13px var(--ui); margin: 0; }
@@ -169,12 +169,18 @@ export const HUD_CSS = `
 .s3 .results dd { margin: 0; font-variant-numeric: tabular-nums; }
 .s3 .results ul { margin: 0; padding-left: 18px; font: 15px/1.5 var(--body); color: #dfe4ec; }
 .s3 .results .reward { border: 1px solid rgba(233,196,106,.5); border-radius: 8px; padding: 10px 12px; background: rgba(233,196,106,.1); }
-.s3 .obj { top: 140px; left: max(10px, env(safe-area-inset-left, 0px)); width: 420px; }
+.s3 .obj { top: calc(var(--side-top, 74px) + 66px); left: max(10px, env(safe-area-inset-left, 0px)); width: 420px; }
 .s3 .obj .pbody { font-size: 14px; gap: 6px; }
+/* the mission panel gives way to an open Chronicle (desktop) or any open sheet (narrow screens) */
+.s3 .obj.yield { display: none; }
+.s3 .empty { color: var(--muted); font: italic 15px/1.5 var(--body); margin: 0; }
+.s3 .empty b { font-style: normal; color: var(--ink); }
+.s3 .placebar .status { flex-basis: 100%; text-align: center; font-size: 12px; color: var(--gold); }
+.s3 .placebar .status:empty { display: none; }
 .s3 .obj .pbody p { margin: 0; }
 .s3 .obj .k { color: var(--muted); }
 .s3 .obj .ok { color: var(--turq); }
-.s3 .tut { left: 50%; transform: translateX(-50%); bottom: 150px; width: min(560px, calc(100% - 20px)); padding: 12px 14px; display: grid; gap: 8px; z-index: 6; border-color: rgba(233,196,106,.6); }
+.s3 .tut { left: 50%; transform: translateX(-50%); bottom: var(--sheet-b, 150px); width: min(560px, calc(100% - 20px)); padding: 12px 14px; display: grid; gap: 8px; z-index: 6; border-color: rgba(233,196,106,.6); }
 .s3 .tut p { margin: 0; font: 15.5px/1.5 var(--body); }
 .s3 .tut .tut-who { font: 700 14px var(--display); color: var(--gold); }
 .s3 .tut .row { display: flex; gap: 8px; }
@@ -187,27 +193,27 @@ export const HUD_CSS = `
 .s3 .watch { justify-self: start; }
 
 @media (max-width: 820px) {
-  .s3 .obj { top: auto; bottom: 150px; left: 10px; right: 10px; width: auto; }
-  .s3 .prov { left: 10px !important; right: 10px; width: auto; top: auto !important; bottom: 150px; }
-  .s3 .tut { bottom: 205px; }
+  .s3 .obj { top: auto; bottom: var(--sheet-b, 150px); left: 10px; right: 10px; width: auto; }
+  .s3 .prov { left: 10px !important; right: 10px; width: auto; top: auto !important; bottom: var(--sheet-b, 150px); }
+  .s3 .tut { bottom: calc(var(--sheet-b, 150px) + 55px); }
   .s3 .hud .facs, .s3 .hud .opt-stat { display: none; }
   .s3 .tabs { display: flex; }
-  .s3 .divan, .s3 .chron { left: 10px; right: 10px; width: auto; top: auto; bottom: 150px; max-height: 52%; }
+  .s3 .divan, .s3 .chron { left: 10px; right: 10px; width: auto; top: auto; bottom: var(--sheet-b, 150px); max-height: calc(100% - var(--sheet-b, 150px) - var(--top, 74px) - 8px); }
   .s3 .panel.hidden-m { display: none; }
   .s3 .hud .brand, .s3 .phead button { display: none; }
   .s3 .hud { gap: 4px 12px; padding: 6px 10px; }
   .s3 .collapsed .pbody { display: grid; }
-  .s3 .collapsed { bottom: 150px !important; }
+  .s3 .collapsed { bottom: var(--sheet-b, 150px) !important; }
   .s3 .cmd .row { flex-wrap: wrap; }
   .s3 .cmd input { flex-basis: 100%; }
   .s3 .cmd button { flex: 1; }
-  .s3 .placebar { top: auto; bottom: 150px; flex-wrap: nowrap; padding: 5px 6px; gap: 4px; }
+  .s3 .placebar { top: auto; bottom: var(--place-b, 150px); flex-wrap: wrap; padding: 5px 6px; gap: 4px; }
   .s3 .placebar button { padding: 6px 8px; }
   .s3 .placebar .hint, .s3 .placebar b { display: none; }
-  .s3 .dlg { bottom: 200px; max-height: 50%; }
-  .s3 .prompt { bottom: 198px; font-size: 13px; padding: 6px 10px; }
-  .s3 .cer { top: 64px; font-size: 12px; }
-  .s3 .battlecall { top: auto; bottom: 200px; font-size: 13px; }
+  .s3 .dlg { bottom: var(--sheet-b, 150px); max-height: calc(100% - var(--sheet-b, 150px) - var(--top, 74px) - 8px); }
+  .s3 .prompt { bottom: calc(var(--sheet-b, 150px) + 8px); font-size: 13px; padding: 6px 10px; }
+  .s3 .cer { top: var(--top, 64px); font-size: 12px; }
+  .s3 .battlecall { top: auto; bottom: calc(var(--sheet-b, 150px) + 8px); font-size: 13px; }
 }
 `;
 
@@ -237,7 +243,7 @@ export const HUD_HTML = `
   <div class="chips" id="s3-orders"></div>
 </section>
 <div class="panel tip" id="s3-tip" hidden></div>
-<div class="panel placebar" id="s3-place" hidden><b id="s3-room">The palace</b><button data-room="divan">Divan</button><button data-room="treasury">Treasury</button><button data-room="harem">Harem</button><button data-room="gate">Gate</button><span class="hint">WASD or tap to walk · drag to turn · E or tap a person to speak</span></div>
+<div class="panel placebar" id="s3-place" hidden><b id="s3-room">The palace</b><button data-room="divan">Divan</button><button data-room="treasury">Treasury</button><button data-room="harem">Harem</button><button data-room="gate">Gate</button><span class="hint">WASD or tap to walk · drag to turn · E or tap a person to speak</span><span class="status" id="s3-place-st" role="status"></span></div>
 <div class="panel prompt" id="s3-prompt" hidden></div>
 <div class="panel battlecall" id="s3-battle" hidden></div>
 <div class="panel cer" id="s3-cer" hidden><span id="s3-cer-t"></span><button id="s3-cer-next">Next minister</button><button id="s3-cer-rise">Rise from the throne</button></div>

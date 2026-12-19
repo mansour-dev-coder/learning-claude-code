@@ -23,6 +23,7 @@ import { provinceActions } from './provinceActions';
 import { TUTORIAL, type TutorialEvent } from './tutorial';
 import { createAudience } from './audience';
 import { openBattle } from './battle/ui';
+import { guardContext } from './glguard';
 import type { BattleSetup } from './battle/sim';
 import type { BattleSide, PendingBattle } from '../engine/types';
 
@@ -49,6 +50,11 @@ export function mountGame(root: HTMLElement, opts: MountOptions) {
 
   const scene = new MapScene(root.querySelector('.map') as HTMLElement);
   const palace = new PalaceScene(root.querySelector('.map') as HTMLElement);
+  // a lost graphics context used to leave a silent flat-blue view; now the player is told and given a way out
+  guardContext(scene.renderer, root.querySelector('.map') as HTMLElement, 'map');
+  guardContext(palace.renderer, root.querySelector('.map') as HTMLElement, 'palace');
+  palace.onStatus = (t) => { $('s3-place-st').textContent = t; };
+  $('s3-place-st').textContent = palace.assetStatus;
   let inPalace = false;
   let talking: Npc | null = null;
   let game: SaveGame | null = null;
@@ -119,6 +125,10 @@ export function mountGame(root: HTMLElement, opts: MountOptions) {
       box.append(div);
       return;
     }
+    if (!s.pendingDilemmas.length) {
+      box.innerHTML = `<p class="empty"><b>No matters await the Divan this month.</b> Give orders in the bar below, or end ${esc(fmtDate(s.date))} to see what the next month brings.</p>`;
+      return;
+    }
     s.pendingDilemmas.forEach((d, i) => {
       const chosen = game!.orders.find((o) => o.type === 'resolveDilemma' && o.dilemmaId === d.id) as { optionId: string } | undefined;
       const card = document.createElement('section');
@@ -165,7 +175,10 @@ export function mountGame(root: HTMLElement, opts: MountOptions) {
   };
 
   const renderChronicle = () => {
-    $('s3-narr').innerHTML = md(game!.narration);
+    const s = game!.state;
+    $('s3-narr').innerHTML = game!.narration?.trim()
+      ? md(game!.narration)
+      : `<p class="empty"><b>Nothing is written yet for ${esc(fmtDate(s.lastReport?.date ?? s.date))}.</b> The chronicler records each month when it ends; the matters before you now are in the Divan.</p>`;
     $('s3-warn').innerHTML = game!.warnings.map((w) => `<p class="warn">⚠ ${esc(w)}</p>`).join('');
     const w = game!.watch;
     if (w) {
@@ -432,7 +445,16 @@ export function mountGame(root: HTMLElement, opts: MountOptions) {
     openChronicle();
     $('s3-narr').innerHTML = '<p class="thinking">The chronicler sharpens his reed pen…</p>';
     $('s3-warn').innerHTML = '';
-    const res = await oracle.narrate(game.state, game.chronicle, (t) => { $('s3-narr').innerHTML = md(t); });
+    let res: Awaited<ReturnType<Oracle['narrate']>>;
+    try {
+      res = await oracle.narrate(game.state, game.chronicle, (t) => { $('s3-narr').innerHTML = md(t); });
+    } catch (e) {
+      // the month itself is already resolved and saved; only the prose is missing
+      busy = false;
+      $('s3-narr').innerHTML = `<p class="empty"><b>The chronicler could not write this month.</b> ${esc(String((e as Error)?.message ?? e).slice(0, 160))}. The month's results stand and are saved; the Divan and your ministers' reports are unaffected.</p>`;
+      render();
+      return;
+    }
     if (chron.classList.contains('collapsed') || chron.classList.contains('hidden-m')) $('s3-chron-dot').hidden = false;
     game.narration = res.text;
     game.warnings = res.warnings;
@@ -707,6 +729,33 @@ export function mountGame(root: HTMLElement, opts: MountOptions) {
   $('s3-tab-divan').onclick = () => { divan.classList.toggle('hidden-m'); chron.classList.add('hidden-m'); };
   $('s3-tab-chron').onclick = () => { chron.classList.toggle('hidden-m'); divan.classList.add('hidden-m'); $('s3-chron-dot').hidden = true; };
   if (window.innerWidth <= 820) { divan.classList.add('hidden-m'); chron.classList.add('hidden-m'); chron.classList.remove('collapsed'); }
+
+  // ── layout ──
+  // Panels used fixed offsets (74 px from the top, 150 px from the bottom). At split-pane widths the HUD
+  // wraps to two rows and the order bar grows with its chips, so panels slid under one another: the
+  // mission panel covered the Chronicle's and the Divan's text, and the palace's room bar hid behind the
+  // HUD. The offsets now follow the measured HUD, room bar and order bar.
+  const hudEl = root.querySelector<HTMLElement>('.hud')!, cmdEl = root.querySelector<HTMLElement>('.cmd')!, placeEl = $('s3-place');
+  const arrange = () => {
+    const box = root.getBoundingClientRect();
+    const narrow = window.innerWidth <= 820;
+    const top = Math.round(hudEl.getBoundingClientRect().bottom - box.top + 8);
+    const cmdB = Math.round(box.bottom - cmdEl.getBoundingClientRect().top + 10);
+    const placeOn = !placeEl.hidden;
+    const placeH = placeOn ? placeEl.offsetHeight + 8 : 0;
+    root.style.setProperty('--top', `${top}px`);
+    root.style.setProperty('--side-top', `${top + (placeOn && !narrow ? placeH : 0)}px`);
+    root.style.setProperty('--place-b', `${cmdB}px`);
+    root.style.setProperty('--sheet-b', `${cmdB + (placeOn && narrow ? placeH : 0)}px`);
+    // one panel per place: the mission panel steps aside for an open Chronicle or sheet
+    const sheetOpen = narrow ? !divan.classList.contains('hidden-m') || !chron.classList.contains('hidden-m') : !chron.classList.contains('collapsed');
+    $('s3-obj').classList.toggle('yield', sheetOpen);
+  };
+  const ro = new ResizeObserver(() => arrange());
+  ro.observe(hudEl); ro.observe(cmdEl); ro.observe(placeEl); ro.observe(root);
+  const mo = new MutationObserver(() => arrange());
+  for (const e of [chron, divan, placeEl]) mo.observe(e, { attributes: true, attributeFilter: ['class', 'hidden'] });
+  arrange();
 
   // ── controls ──
   $('s3-send').onclick = () => { const i = $('s3-cmd') as HTMLInputElement; const t = i.value.trim(); if (t) { i.value = ''; void interpret(t); } };

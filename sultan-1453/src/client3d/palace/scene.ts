@@ -166,9 +166,16 @@ export class PalaceScene {
   }
 
   /** Real figures, textures and sky, when the asset files are present; otherwise the procedural look stays. */
+  /** Loading and fallback notices for the room bar ('' when everything is in place). */
+  onStatus: (text: string) => void = () => {};
+  assetStatus = 'Loading the court’s figures and textures…';
+
   private async loadAssets() {
+    this.onStatus(this.assetStatus);
     const [rig] = await Promise.all([loadCourt(), applySky(this.renderer, this.scene, { intensity: 0.55 }).then((ok) => { if (ok) { this.hemi.intensity = 0.7; this.scene.fog = new THREE.Fog('#d9dfe6', 60, 140); } })]);
     if (rig) { setCourtRig(rig); this.recast(); }
+    this.assetStatus = rig ? '' : 'The figure and texture files could not be loaded; the palace is shown with simplified figures.';
+    this.onStatus(this.assetStatus);
     if (this.layout) void this.dressLayout();
   }
 

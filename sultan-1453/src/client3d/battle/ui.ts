@@ -1,6 +1,6 @@
 // The battle screen: deployment, the regiments' cards, order buttons, the Sultan's spoken orders and his
 // aide's replies, the dispatches from the field, speed and camera controls, and the outcome.
-import { BattleSim, STATS, type BattleResult, type BattleSetup, type Unit } from './sim';
+import { BattleSim, RALLY_CLEAR, RALLY_MORALE, STATS, type BattleResult, type BattleSetup, type Ledger, type Order, type Unit } from './sim';
 import { BattleView } from './view';
 import { battleBrief, execute, parseLocally, sanitize, type RawCommand, type Verb } from './commands';
 import { BattleAudio } from './audio';
@@ -36,28 +36,40 @@ const CSS = `
 .bt-bar { height: 8px; border-radius: 4px; background: #5a1d1d; overflow: hidden; }
 .bt-bar i { display: block; height: 100%; background: linear-gradient(90deg, #1d6b3a, #4caf50); }
 .bt-top .grp { display: flex; gap: 4px; }
-.bt-deploy { left: 50%; transform: translateX(-50%); top: 74px; padding: 10px 14px; max-width: min(640px, calc(100% - 20px)); text-align: center; }
-.bt-deploy p { margin: 0 0 8px; }
-.bt-deploy .row { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
-.bt-cards { left: 10px; right: 10px; bottom: 10px; display: flex; gap: 6px; padding: 6px; overflow-x: auto; }
-.bt-card { flex: 0 0 auto; width: 128px; padding: 6px 8px; border-radius: 9px; background: rgba(36,44,58,0.9); border: 1px solid transparent; cursor: pointer; font-size: 12.5px; line-height: 1.25; position: relative; }
+.bt-dock { position: absolute; left: 10px; right: 10px; bottom: 10px; display: flex; flex-direction: column; gap: 6px; pointer-events: none; max-height: calc(100% - 80px); }
+.bt-dock > * { pointer-events: auto; }
+.bt-dock .panel { position: static; }
+.bt-mid { display: flex; align-items: flex-end; gap: 8px; pointer-events: none; min-height: 0; }
+.bt-mid > * { pointer-events: auto; }
+.bt-ordcol { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; pointer-events: none; }
+.bt-ordcol > * { pointer-events: auto; max-width: 100%; }
+.bt-cards { display: flex; gap: 6px; padding: 6px; overflow-x: auto; scrollbar-width: thin; flex: none; }
+.bt-card { flex: 0 0 auto; width: 136px; padding: 6px 8px; border-radius: 9px; background: rgba(36,44,58,0.9); border: 1px solid transparent; cursor: pointer; font-size: 12.5px; line-height: 1.25; position: relative; }
 .bt-card b { display: block; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bt-card .m { height: 5px; background: rgba(255,255,255,0.15); border-radius: 3px; margin-top: 4px; overflow: hidden; }
 .bt-card .m i { display: block; height: 100%; }
 .bt-card.sel { border-color: #e9c46a; background: rgba(90,70,20,0.85); }
 .bt-card.rout { background: rgba(110,24,20,0.9); }
 .bt-card.dead { opacity: 0.35; }
-.bt-card .st { color: #cfc6b2; }
-.bt-orders { left: 10px; bottom: 96px; display: flex; gap: 5px; padding: 6px; flex-wrap: wrap; max-width: calc(100% - 400px); }
+.bt-card .n { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bt-card .st { color: #cfc6b2; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; min-height: 2.5em; }
+.bt-card .st .eta { color: #e9c46a; }
+.bt-orders { display: flex; gap: 5px; padding: 6px; flex-wrap: wrap; }
 .bt-orders .who { align-self: center; color: #e9c46a; font-weight: 700; margin: 0 6px 0 4px; max-width: 220px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.bt-talk { right: 10px; bottom: 96px; width: 370px; display: flex; flex-direction: column; max-height: calc(100% - 190px); }
-.bt-log { overflow-y: auto; padding: 8px 10px; font-size: 13.5px; display: flex; flex-direction: column; gap: 4px; min-height: 60px; max-height: 260px; }
+.bt-talk { flex: 0 0 370px; display: flex; flex-direction: column; max-height: min(44vh, 380px); min-height: 0; }
+.bt-talk .th { display: flex; align-items: center; justify-content: space-between; padding: 4px 6px 4px 10px; border-bottom: 1px solid rgba(233,196,106,0.2); font-size: 12.5px; color: #cfc6b2; }
+.bt-talk .th button { padding: 2px 9px; font-size: 12px; }
+.bt-log { overflow-y: auto; padding: 8px 10px; font-size: 13.5px; display: flex; flex-direction: column; gap: 4px; min-height: 48px; flex: 1 1 auto; }
 .bt-log p { margin: 0; }
 .bt-log .good { color: #8fd18f; } .bt-log .bad { color: #ff8a7a; } .bt-log .me { color: #e9c46a; font-style: italic; } .bt-log .aide { color: #f1ead8; } .bt-log .info { color: #cfc6b2; } .bt-log .dis { color: #9fb4c8; font-size: 12.5px; }
-.bt-talk form { display: flex; gap: 6px; padding: 8px; border-top: 1px solid rgba(233,196,106,0.2); }
+.bt-talk form { display: flex; gap: 6px; padding: 8px; border-top: 1px solid rgba(233,196,106,0.2); flex: none; }
 .bt-talk input { flex: 1; min-width: 0; font: inherit; color: #f1ead8; background: rgba(0,0,0,0.35); border: 1px solid rgba(233,196,106,0.35); border-radius: 8px; padding: 7px 9px; }
-.bt-talk .hint { padding: 0 10px 8px; font-size: 12px; color: #a59d8a; }
-.bt-mode { left: 50%; transform: translateX(-50%); top: 74px; padding: 6px 12px; color: #e9c46a; font-weight: 700; }
+.bt-talk .hint { padding: 0 10px 8px; font-size: 12px; color: #a59d8a; flex: none; }
+.bt-talk.min .bt-log, .bt-talk.min .hint { display: none; }
+.bt-mode { padding: 6px 12px; color: #e9c46a; font-weight: 700; }
+.bt-deploy { padding: 10px 14px; max-width: 560px; }
+.bt-deploy p { margin: 0 0 8px; }
+.bt-deploy .row { display: flex; gap: 8px; flex-wrap: wrap; }
 .bt-over { inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(5,6,8,0.55); border: 0; border-radius: 0; }
 .bt-over .box { background: rgba(16,20,28,0.96); border: 1px solid rgba(233,196,106,0.5); border-radius: 14px; padding: 20px 24px; max-width: min(560px, calc(100% - 30px)); max-height: calc(100% - 40px); overflow: auto; }
 .bt-over h2 { font: 700 30px var(--display, Georgia, serif); margin: 0 0 6px; }
@@ -66,16 +78,16 @@ const CSS = `
 .bt-over td, .bt-over th { padding: 4px 10px; border-bottom: 1px solid rgba(255,255,255,0.1); text-align: right; } .bt-over td:first-child, .bt-over th:first-child { text-align: left; }
 .bt-over .note { color: #cfc6b2; font-size: 13.5px; }
 .bt-help ul { padding-left: 18px; margin: 6px 0; } .bt-help li { margin: 3px 0; } .bt-help code { color: #e9c46a; }
-@media (max-width: 820px) {
-  .bt-top h2 { font-size: 15px; width: 100%; }
+@media (max-width: 820px), (max-height: 560px) {
+  .bt-top h2 { font-size: 15px; }
   .bt-top { gap: 6px; padding: 6px 8px; }
   .bt-top button { padding: 5px 8px; font-size: 13px; }
-  .bt-talk { left: 10px; right: 10px; width: auto; bottom: 88px; max-height: 40%; }
-  .bt-talk.min .bt-log, .bt-talk.min .hint { display: none; }
-  .bt-orders { max-width: none; right: 10px; bottom: auto; top: 118px; }
-  .bt-card { width: 108px; }
-  .bt-deploy { top: 118px; }
+  .bt-mid { flex-direction: column; align-items: stretch; }
+  .bt-talk { flex: 0 1 auto; max-height: 34vh; }
+  .bt-talk .hint { display: none; }
+  .bt-card { width: 116px; padding: 5px 7px; font-size: 12px; }
 }
+@media (max-width: 820px) { .bt-top h2 { width: 100%; } }
 `;
 
 const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
@@ -96,18 +108,25 @@ export function openBattle(root: HTMLElement, opts: BattleOpts) {
   <button id="bt-help-b" title="How to command">?</button>
   <button id="bt-wd">Withdraw</button>
 </div>
-<div class="panel bt-deploy" id="bt-deploy">
-  <p><b>Deploy your army.</b> Select a regiment (tap its banner or card), then tap the ground inside the gold line to place it. Or keep the traditional order of battle.</p>
-  <div class="row"><button class="primary" id="bt-begin">Sound the advance</button>${opts.practice ? '' : '<button id="bt-pashas">Leave it to the pashas</button>'}</div>
+<div class="bt-dock" id="bt-dock">
+  <div class="bt-mid">
+    <div class="bt-ordcol">
+      <div class="panel bt-deploy" id="bt-deploy">
+        <p><b>Deploy your army.</b> Select a regiment (tap its banner or card), then tap the ground inside the gold line to place it. Or keep the traditional order of battle.</p>
+        <div class="row"><button class="primary" id="bt-begin">Sound the advance</button>${opts.practice ? '' : '<button id="bt-pashas">Leave it to the pashas</button>'}</div>
+      </div>
+      <div class="panel bt-mode" id="bt-mode" role="status" hidden></div>
+      <div class="panel bt-orders" id="bt-orders" hidden></div>
+    </div>
+    <div class="panel bt-talk" id="bt-talk">
+      <div class="th"><span>Dispatches and orders</span><button type="button" id="bt-talk-t" aria-expanded="true" title="Fold the dispatches; the order box stays">Fold</button></div>
+      <div class="bt-log" id="bt-log" aria-live="polite"></div>
+      <form id="bt-form"><input id="bt-in" placeholder="Give your orders, my Sultan…" autocomplete="off" enterkeyhint="send" aria-label="Written orders"><button class="primary">Send</button></form>
+      <div class="hint">e.g. “Rumelian sipahis, ride round their left and charge the knights” · “Janissaries hold; guns fire on their foot”</div>
+    </div>
+  </div>
+  <div class="panel bt-cards" id="bt-cards"></div>
 </div>
-<div class="panel bt-mode" id="bt-mode" hidden></div>
-<div class="panel bt-orders" id="bt-orders" hidden></div>
-<div class="panel bt-talk" id="bt-talk">
-  <div class="bt-log" id="bt-log"></div>
-  <form id="bt-form"><input id="bt-in" placeholder="Give your orders, my Sultan…" autocomplete="off" enterkeyhint="send"><button class="primary">Send</button></form>
-  <div class="hint">e.g. “Rumelian sipahis, ride round their left and charge the knights” · “Janissaries hold; guns fire on their foot”</div>
-</div>
-<div class="panel bt-cards" id="bt-cards"></div>
 <div class="panel bt-over bt-help" id="bt-help" hidden><div class="box">
   <h2 class="win">Commanding the army</h2>
   <ul>
@@ -115,8 +134,10 @@ export function openBattle(root: HTMLElement, opts: BattleOpts) {
     <li><b>Move</b>: with regiments selected, tap the ground. <b>Attack</b>: tap an enemy regiment. Right-click works too.</li>
     <li><b>Orders bar</b>: Hold, Advance, Charge, Go round (flank), Harass (horse archers), Fall back, Fire at will.</li>
     <li><b>In words</b>: type what you want in the box. Name regiments (“the Anatolian sipahis”, “the Janissaries”, “the guns”, “the left wing”) and the enemy (“their knights”, “the guns on their right”, “their general”). Claude reads your words when available; otherwise a simpler reader does.</li>
-    <li><b>Couriers</b>: orders ride from the Sultan to each regiment. The farther away, the longer they take (✉ on a label means an order is on its way).</li>
-    <li><b>Morale</b> is the green bar. Flank and rear attacks, cannon fire, heavy losses and nearby routs shake men; the Sultan's presence steadies them. Regiments that break run; some rally.</li>
+    <li><b>Couriers</b>: orders ride from the Sultan to each regiment, about 1 second plus 1 second per 70 paces of distance (battle time; faster at 2× and 3×). A card shows ✉, the order, its target and the seconds left; the dispatches note when it arrives.</li>
+    <li><b>Morale</b> is the green bar. Flank and rear attacks, cannon fire, heavy losses and nearby routs shake men; the Sultan's presence steadies them.</li>
+    <li><b>Routs and rallies</b>: a regiment that breaks runs for the edge of the field and takes no orders (a courier who reaches it is wasted). It re-forms by itself once no enemy is within ${RALLY_CLEAR} paces and its morale climbs back to ${RALLY_MORALE}, twice as fast within 85 paces of the Sultan's guard, but only if more than 40% of its men remain; it comes back with a lower ceiling of morale. A regiment that reaches the edge has left the battle: its men are not dead and rejoin after it. The Sultan's guard does not re-form.</li>
+    <li><b>Counting</b>: the top bar counts men <i>in ranks</i>, <i>running</i>, and <i>fallen</i>. The final report also counts the men cut down in a withdrawal or the pursuit, and the <i>scattered</i>, who are alive and rejoin. Only the fallen are carried to the campaign.</li>
     <li><b>The Sultan</b> stands with his guard. If the guard is overrun he may fall, with all that follows. “Sultan's eye” shows the field from where he stands.</li>
     <li><b>Camera</b>: drag to pan, right-drag (or Alt-drag) to turn, wheel or pinch to zoom, WASD/arrows, Q/E to rotate. Space pauses.</li>
   </ul>
@@ -164,12 +185,39 @@ export function openBattle(root: HTMLElement, opts: BattleOpts) {
     cards.set(u, c);
   }
   const KIND_NAME: Record<string, string> = { shot: 'musket foot', foot: 'foot', levy: 'levy', heavyCav: 'heavy horse', lightCav: 'horse', horseArcher: 'horse archers', guns: 'artillery', general: 'the Sultan' };
+  /** An order in a few words, with its target ("charge → Hungarian knights"). */
+  const orderWords = (o: Order) => {
+    const t = 'target' in o && o.target ? sim.byId.get(o.target)?.name : undefined;
+    const to = t ? ` → ${t}` : '';
+    switch (o.type) {
+      case 'hold': return 'hold';
+      case 'move': return 'take position';
+      case 'attack': return `${o.charge ? 'charge' : 'attack'}${to}`;
+      case 'flank': return `go round${to}`;
+      case 'skirmish': return `harass${to}`;
+      case 'fallBack': return 'fall back';
+    }
+  };
+  const eta = (u: Unit) => (u.courier ? Math.max(0, Math.ceil(u.courier.at - sim.t)) : 0);
+  const statusOf = (u: Unit) => {
+    if (u.state === 'routing') { const r = sim.rallyInfo(u); return `running · ${r.can ? r.why : `cannot rally: ${r.why}`}`; }
+    if (u.state === 'destroyed') return 'destroyed';
+    if (u.state === 'fled') return 'left the field (alive; rejoins after the battle)';
+    if (u.courier) return `✉ ${esc(orderWords(u.courier.order))} <span class="eta">· ${sim.phase === 'deploy' ? 'rides at the advance' : `${eta(u)} s`}</span>`;
+    const fighting = u.contacts.length ? '⚔ fighting' : '';
+    const o = u.order;
+    if (o.type === 'hold') return fighting || (u.initiative && STATS[u.kind].cav ? 'pasha’s discretion' : 'holding');
+    if (o.type === 'move') return fighting || 'marching';
+    if (o.type === 'fallBack') return 'falling back';
+    const what = esc(orderWords(o)).replace(/^charge/, 'charging').replace(/^attack/, 'attacking').replace(/^go round/, 'going round').replace(/^harass/, 'harassing');
+    return fighting ? `${fighting} · ${what}` : what;
+  };
   const renderCards = () => {
     for (const [u, c] of cards) {
       const m = Math.max(0, Math.min(1, u.morale / 100));
-      const st = u.state === 'routing' ? 'running' : u.state === 'destroyed' ? 'destroyed' : u.state === 'fled' ? 'fled' : u.courier ? '✉ order on its way' : u.contacts.length ? '⚔ fighting' : u.order.type === 'hold' ? (u.initiative && STATS[u.kind].cav ? 'pasha’s discretion' : 'holding') : u.order.type === 'move' ? 'marching' : u.order.type === 'fallBack' ? 'falling back' : u.order.type === 'skirmish' ? 'harassing' : u.order.type === 'flank' ? 'going round' : 'attacking';
       c.className = `bt-card${selected.has(u) ? ' sel' : ''}${u.state === 'routing' ? ' rout' : ''}${!sim.alive(u) ? ' dead' : ''}`;
-      c.innerHTML = `<b>${esc(u.name)}</b>${Math.round(u.men).toLocaleString()} ${u.kind === 'guns' ? `· ${u.guns} guns` : 'men'}<div class="st">${KIND_NAME[u.kind]} · ${st}</div><div class="m"><i style="width:${m * 100}%;background:${m > 0.55 ? '#5cb85c' : m > 0.3 ? '#e9c46a' : '#e05050'}"></i></div>`;
+      c.title = `${u.name}: ${Math.round(u.men).toLocaleString()} of ${Math.round(u.men0).toLocaleString()} men · morale ${Math.round(u.morale)}`;
+      c.innerHTML = `<b>${esc(u.name)}</b><span class="n">${Math.round(u.men).toLocaleString()} ${u.kind === 'guns' ? `· ${u.guns} guns` : 'men'} · ${KIND_NAME[u.kind]}</span><div class="st">${statusOf(u)}</div><div class="m"><i style="width:${m * 100}%;background:${m > 0.55 ? '#5cb85c' : m > 0.3 ? '#e9c46a' : '#e05050'}"></i></div>`;
     }
   };
 
@@ -185,7 +233,15 @@ export function openBattle(root: HTMLElement, opts: BattleOpts) {
   const run = (cmds: RawCommand[]) => {
     const lines = execute(sim, cmds, sel());
     for (const l of lines) log(`→ ${l}`, 'dis');
+    logCouriers();
     renderOrders();
+  };
+  /** One line naming each courier just sent and when it arrives. */
+  const logCouriers = () => {
+    const away = ours.filter((u) => u.courier && u.courier.sent === sim.t && u.courier.at > sim.t);
+    if (!away.length) return;
+    if (sim.phase === 'deploy') { log(`✉ The orders go out as the army advances.`, 'dis'); return; }
+    log(`✉ Couriers ride: ${away.map((u) => `${u.name} (${orderWords(u.courier!.order)}) in ${eta(u)} s`).join('; ')}.`, 'dis');
   };
   const ORDER_BTNS: [Verb | 'fire', string, string, (us: Unit[]) => boolean][] = [
     ['hold', 'Hold', 'H', () => true],
@@ -241,7 +297,7 @@ export function openBattle(root: HTMLElement, opts: BattleOpts) {
     // move, keeping the regiments' places relative to one another
     const cx = us.reduce((a, u) => a + u.x, 0) / us.length, cz = us.reduce((a, u) => a + u.z, 0) / us.length;
     for (const u of us) sim.command(u, { type: 'move', x: x + (u.x - cx), z: z + (u.z - cz), face: Math.PI });
-    if (sim.phase !== 'deploy') log(`→ ${us.length > 2 ? `${us.length} regiments` : us.map((u) => u.name).join(' and ')}: take position${button === 2 ? '' : ''}.`, 'dis');
+    if (sim.phase !== 'deploy') { log(`→ ${us.length > 2 ? `${us.length} regiments` : us.map((u) => u.name).join(' and ')}: take position${button === 2 ? '' : ''}.`, 'dis'); logCouriers(); }
     renderOrders();
   };
 
@@ -286,6 +342,7 @@ export function openBattle(root: HTMLElement, opts: BattleOpts) {
   const showSnd = () => { sndBtn.classList.toggle('on', audio.enabled); sndBtn.textContent = audio.enabled ? '♪' : '♪̸'; };
   sndBtn.onclick = () => { audio.toggle(); showSnd(); };
   showSnd();
+  $('bt-talk-t').onclick = () => { const t = $('bt-talk'); const min = t.classList.toggle('min'); $('bt-talk-t').textContent = min ? 'Unfold' : 'Fold'; $('bt-talk-t').setAttribute('aria-expanded', String(!min)); };
   $('bt-help-b').onclick = () => { $('bt-help').hidden = false; };
   $('bt-help-x').onclick = () => { $('bt-help').hidden = true; };
   let wdArmed = 0;
@@ -293,8 +350,9 @@ export function openBattle(root: HTMLElement, opts: BattleOpts) {
     if (sim.phase === 'deploy' && !opts.practice) { close(null); return; }
     if (performance.now() - wdArmed < 3000) { sim.withdraw(); return; }
     wdArmed = performance.now();
-    $('bt-wd').textContent = 'Confirm withdrawal';
-    setTimeout(() => { $('bt-wd').textContent = sim.phase === 'deploy' ? (opts.practice ? 'Leave' : 'Withdraw') : 'Withdraw'; }, 3000);
+    $('bt-wd').textContent = sim.phase === 'deploy' ? 'Confirm: leave the field' : `Confirm: costs ≈${sim.withdrawCost().toLocaleString()} men`;
+    $('bt-wd').title = 'Regiments locked in combat leave a quarter of their men as a rearguard; the pursuit takes a share of the rest (more from regiments already running).';
+    setTimeout(() => { wdArmed = 0; $('bt-wd').textContent = 'Withdraw'; }, 3000);
   };
   $('bt-begin').onclick = () => {
     audio.start();
@@ -318,6 +376,7 @@ export function openBattle(root: HTMLElement, opts: BattleOpts) {
 
   // ── the clock ──
   let cardT = 0;
+  let rallyHinted = false;
   let lastLog = 0;
   view.onFrame = (dt) => {
     if (!paused) sim.update(dt * speed);
@@ -329,7 +388,18 @@ export function openBattle(root: HTMLElement, opts: BattleOpts) {
       const u = 'unit' in e ? sim.byId.get(e.unit) : undefined;
       const mine = u?.side === 'ottoman';
       if (e.kind === 'msg') log(e.text, e.tone);
-      else if (e.kind === 'rout' && u) log(mine ? `The ${u.name} break and run!` : `The ${u.name} break and run.`, mine ? 'bad' : 'good');
+      else if (e.kind === 'courier' && u) {
+        if (e.lost) log(`✉ The courier finds the ${u.name} running; the order is lost until they rally.`, 'bad');
+        else log(`✓ ${u.name}: order received (${orderWords(u.order)}).`, 'dis');
+      }
+      else if (e.kind === 'rout' && u) {
+        log(mine ? `The ${u.name} break and run!` : `The ${u.name} break and run.`, mine ? 'bad' : 'good');
+        if (mine && !rallyHinted) {
+          rallyHinted = true;
+          const r = sim.rallyInfo(u);
+          log(r.can ? `They take no orders while running. They re-form by themselves once no enemy is within ${RALLY_CLEAR} paces and their morale recovers to ${RALLY_MORALE}, twice as fast if the Sultan's guard comes within 85 paces.` : `They will not re-form: ${r.why}.`, 'info');
+        }
+      }
       else if (e.kind === 'rally' && u) log(mine ? `The ${u.name} rally.` : `The ${u.name} rally and come on again.`, mine ? 'good' : 'bad');
       else if (e.kind === 'destroyed' && u) log(mine ? `The ${u.name} are cut to pieces.` : `The ${u.name} are destroyed.`, mine ? 'bad' : 'good');
       else if (e.kind === 'charge' && u && performance.now() - lastLog > 1500) {
@@ -342,9 +412,13 @@ export function openBattle(root: HTMLElement, opts: BattleOpts) {
     if (cardT <= 0) {
       cardT = 0.4;
       renderCards();
-      const so = sim.strength('ottoman'), se = sim.strength('enemy');
-      ($('bt-bal') as HTMLElement).style.width = `${(so / Math.max(1, so + se)) * 100}%`;
-      $('bt-bal-t').textContent = `Ours ${Math.round(so).toLocaleString()} · theirs ${Math.round(se).toLocaleString()}`;
+      const to = sim.tally('ottoman'), te = sim.tally('enemy');
+      ($('bt-bal') as HTMLElement).style.width = `${(to.ranks / Math.max(1, to.ranks + te.ranks)) * 100}%`;
+      const n = (x: number) => Math.round(x).toLocaleString();
+      const side = (t: typeof to) => `${n(t.ranks)}${t.running >= 1 ? ` (+${n(t.running)} running)` : ''}, ${n(t.dead)} fallen`;
+      $('bt-bal-t').textContent = `Ours ${side(to)} · theirs ${side(te)}`;
+      $('bt-bal-t').parentElement!.title = `In ranks / running / off the field or broken up (alive) / fallen\nOurs: ${n(to.ranks)} / ${n(to.running)} / ${n(to.gone)} / ${n(to.dead)} of ${n(sim.men0.ottoman)}\nTheirs: ${n(te.ranks)} / ${n(te.running)} / ${n(te.gone)} / ${n(te.dead)} of ${n(sim.men0.enemy)}`;
+      if (wdArmed && performance.now() - wdArmed < 3000) $('bt-wd').textContent = `Confirm: costs ≈${n(sim.withdrawCost())} men`;
       if (sim.phase === 'battle') { const m = Math.floor(sim.t / 60), s = Math.floor(sim.t % 60); $('bt-clock').textContent = `${m}:${String(s).padStart(2, '0')}${paused ? ' ⏸' : ''}`; }
       if (pendingVerb && !sel().length) { pendingVerb = null; renderOrders(); }
     }
@@ -358,11 +432,18 @@ export function openBattle(root: HTMLElement, opts: BattleOpts) {
     const win = r.winner === 'ottoman';
     audio.end(win);
     const pct = (x: number) => `${Math.round(x * 100)}%`;
+    const n = (x: number) => Math.round(x).toLocaleString();
+    const row = (label: string, k: keyof Ledger, note = '') => `<tr><td>${label}${note ? `<br><small class="note">${note}</small>` : ''}</td><td>${n(r.ours[k])}</td><td>${n(r.theirs[k])}</td></tr>`;
     $('bt-over-box').innerHTML = `<h2 class="${win ? 'win' : 'loss'}">${win ? 'Victory' : r.withdrew ? 'Withdrawal' : 'Defeat'}</h2>
       <p>${esc(r.summary)}${r.sultanFell ? ' <b>The Sultan has fallen.</b>' : ''}</p>
-      <table><tr><th></th><th>Took the field</th><th>Fell</th><th>Share</th></tr>
-      <tr><td>Our army</td><td>${Math.round(r.ourMen).toLocaleString()}</td><td>${r.ourDead.toLocaleString()}</td><td>${pct(r.ourLoss)}</td></tr>
-      <tr><td>${esc(opts.setup.enemyName)}</td><td>${Math.round(r.theirMen).toLocaleString()}</td><td>${r.theirDead.toLocaleString()}</td><td>${pct(r.theirLoss)}</td></tr></table>
+      <table><tr><th></th><th>Ours</th><th>${esc(opts.setup.enemyName)}</th></tr>
+      ${row('Took the field', 'took')}
+      ${row('Killed in the fighting', 'killed')}
+      ${row(r.withdrew ? 'Lost covering the withdrawal' : 'Cut down in the pursuit', 'retreat', r.withdrew ? 'the rearguard, then stragglers' : 'the beaten side, as it runs')}
+      ${row('Scattered', 'scattered', 'ran or were broken up; alive, and rejoin after the battle')}
+      ${row('Still in the ranks', 'standing')}
+      <tr><th>Lost to the campaign</th><th>${n(r.ourDead)} (${pct(r.ourLoss)})</th><th>${n(r.theirDead)} (${pct(r.theirLoss)})</th></tr></table>
+      <p class="note">The bar at the top counts only men still with their regiments, including those running. A regiment that leaves the field drops out of that count without being dead. ${r.withdrew ? 'Withdrawing costs the men lost covering the retreat, which is why the losses jump at the moment of the order.' : ''}</p>
       <p class="note">${opts.practice ? 'A practice battle: nothing in your realm changes.' : 'The outcome is entered among this month’s orders. Its consequences — losses, the war, the mood of the Janissaries and the beys — follow when you end the month.'}</p>
       <button class="primary" id="bt-leave">Leave the field</button>`;
     $('bt-over').hidden = false;

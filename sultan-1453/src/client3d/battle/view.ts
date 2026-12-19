@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { FIELD, DEPLOY, STATS, radius, type BattleSim, type Unit } from './sim';
 import { applySky, loadPbr, pbrMaterial } from '../assets';
+import { guardContext, type GlGuard } from '../glguard';
 import { createActor, type Actor } from '../palace/actors';
 
 const FS = 1.7; // soldiers are drawn a little larger than life so regiments read at a distance
@@ -201,6 +202,7 @@ export class BattleView {
   private dummy = new THREE.Object3D();
   private ray = new THREE.Raycaster();
   private disposed = false;
+  private guard: GlGuard;
   private tmpV = new THREE.Vector3();
   onFrame: (dt: number) => void = () => {};
 
@@ -213,6 +215,7 @@ export class BattleView {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     container.appendChild(this.renderer.domElement);
+    this.guard = guardContext(this.renderer, container, 'battlefield');
     Object.assign(this.renderer.domElement.style, { position: 'absolute', inset: '0', width: '100%', height: '100%', touchAction: 'none' });
     this.smokeTex = radialTexture('rgba(235,232,226,1)', 'rgba(235,232,226,0)');
     this.flashTex = radialTexture('rgba(255,220,140,1)', 'rgba(255,140,40,0)');
@@ -442,6 +445,8 @@ export class BattleView {
     if (!actor) return;
     this.sultanActor = actor;
     actor.obj.scale.setScalar(FS);
+    // its geometry is the palace's court figure: never dispose it with the battlefield
+    actor.obj.traverse((o) => { o.userData.shared = true; });
     this.scene.add(actor.obj);
   }
 
@@ -882,8 +887,18 @@ export class BattleView {
     this.disposed = true;
     cancelAnimationFrame(this.raf);
     this.unbind();
+    // Free the GPU now rather than whenever the garbage collector gets to it: an abandoned battle context
+    // counts against the browser's limit and its memory, and the map and palace contexts are what the
+    // browser drops first when it runs short. (Shared assets — the court figure, the textures — are left
+    // alone: they belong to the palace too.)
+    this.guard.dispose();
+    this.scene.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (m.userData?.shared) return;
+      m.geometry?.dispose?.();
+    });
     this.renderer.dispose();
-    this.scene.traverse((o) => { const m = o as THREE.Mesh; m.geometry?.dispose?.(); });
+    this.renderer.forceContextLoss();
     this.renderer.domElement.remove();
   }
 }
