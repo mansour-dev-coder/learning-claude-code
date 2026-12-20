@@ -686,9 +686,11 @@ export function mountGame(root: HTMLElement, opts: MountOptions) {
   $('s3-prov-x').onclick = closeProvince;
   root.querySelector('.map')!.addEventListener('pointermove', (e) => { pointer = { x: (e as PointerEvent).clientX, y: (e as PointerEvent).clientY }; });
 
+  let started = false;
   const start = async (g: SaveGame, fresh: boolean) => {
     g.state.flags.tacticalBattles = true; // the Sultan may fight his battles in person in this client
     game = g;
+    started = true;
     $('s3-start').hidden = true;
     $('s3-res').hidden = true;
     closeProvince();
@@ -770,8 +772,11 @@ export function mountGame(root: HTMLElement, opts: MountOptions) {
     const state: GameState = createGame({ scenario, difficulty, seed: Math.floor(Math.random() * 1e9), fictional: { year } });
     void start({ state, orders: [], chronicle: [], narration: '', warnings: [] }, true);
   };
-  $('s3-m-cont').onclick = () => {
+  $('s3-m-cont').onclick = async () => {
     if (!game) return;
+    // A save loaded at boot was only drawn on the map; until start() runs, the Divan, the Chronicle and the
+    // palace (its rooms are built in render()) stay empty. Continue used to skip it.
+    if (!started) await start(game, false);
     $('s3-start').hidden = true;
     if (game.mission?.result) showResults(MISSION_BY_ID[game.mission.id], game.mission.result);
   };
@@ -816,7 +821,16 @@ export function mountGame(root: HTMLElement, opts: MountOptions) {
   return {
     setOracle(o: Oracle) { oracle = o; refreshStart(); },
     /** Re-read campaign progress after the storage backend changes (artifact: account storage arrives late). */
-    async reloadProgress() { progress = (await opts.storage.loadProgress?.()) ?? progress; refreshStart(); if (!$('s3-v-camp').hidden) renderMissions(); },
+    async reloadProgress() {
+      progress = (await opts.storage.loadProgress?.()) ?? progress;
+      // account storage connects after boot, which read this device's copy; until play begins, prefer the account's save
+      if (!started && !opts.resume) {
+        const saved = await opts.storage.load().catch(() => null);
+        if (saved?.state && !started) { saved.state.flags.tacticalBattles = true; game = saved; scene.setState(saved.state, true); scene.focus(saved.state.capital); }
+      }
+      refreshStart();
+      if (!$('s3-v-camp').hidden) renderMissions();
+    },
     /** Test hook: record these orders and end the month. */
     async play(actions: Action[]) { if (game) { game.orders = actions; await endMonth(); } },
     get game() { return game; },

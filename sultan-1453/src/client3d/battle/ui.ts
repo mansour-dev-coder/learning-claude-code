@@ -77,6 +77,9 @@ const CSS = `
 .bt-over table { border-collapse: collapse; margin: 12px 0; width: 100%; }
 .bt-over td, .bt-over th { padding: 4px 10px; border-bottom: 1px solid rgba(255,255,255,0.1); text-align: right; } .bt-over td:first-child, .bt-over th:first-child { text-align: left; }
 .bt-over .note { color: #cfc6b2; font-size: 13.5px; }
+.bt-dh { position: sticky; top: -20px; display: flex; justify-content: space-between; align-items: center; gap: 10px; background: rgba(16,20,28,0.98); margin: -20px -24px 6px; padding: 14px 24px 8px; z-index: 1; }
+.bt-dh h2 { margin: 0; }
+.bt-over .row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
 .bt-help ul { padding-left: 18px; margin: 6px 0; } .bt-help li { margin: 3px 0; } .bt-help code { color: #e9c46a; }
 @media (max-width: 820px), (max-height: 560px) {
   .bt-top h2 { font-size: 15px; }
@@ -127,8 +130,9 @@ export function openBattle(root: HTMLElement, opts: BattleOpts) {
   </div>
   <div class="panel bt-cards" id="bt-cards"></div>
 </div>
-<div class="panel bt-over bt-help" id="bt-help" hidden><div class="box">
-  <h2 class="win">Commanding the army</h2>
+<div class="panel bt-over bt-help" id="bt-help" role="dialog" aria-modal="true" aria-labelledby="bt-help-h" hidden><div class="box">
+  <div class="bt-dh"><h2 class="win" id="bt-help-h">Commanding the army</h2><button id="bt-help-close" aria-label="Close help and return to the field (Esc)">✕ Close</button></div>
+  <p class="note">The battle is paused while you read.</p>
   <ul>
     <li><b>Select</b> a regiment: tap its banner, its label or its card below. Shift-click or Ctrl-click to add more.</li>
     <li><b>Move</b>: with regiments selected, tap the ground. <b>Attack</b>: tap an enemy regiment. Right-click works too.</li>
@@ -144,6 +148,12 @@ export function openBattle(root: HTMLElement, opts: BattleOpts) {
   <p class="note">Left and right are as you see the field from your own lines.</p>
   <button class="primary" id="bt-help-x">To the field</button>
 </div></div>
+<div class="panel bt-over" id="bt-wdc" role="dialog" aria-modal="true" aria-labelledby="bt-wdc-h" hidden><div class="box">
+  <h2 class="loss" id="bt-wdc-h">Withdraw from the field?</h2>
+  <p class="note">The battle is paused while you decide; this is the cost you will pay.</p>
+  <div id="bt-wdc-body"></div>
+  <div class="row"><button class="primary" id="bt-wdc-go">Withdraw</button><button id="bt-wdc-no">Fight on (Esc)</button></div>
+</div></div>
 <div class="panel bt-over" id="bt-over" hidden><div class="box" id="bt-over-box"></div></div>`;
   root.append(el);
   const $ = <T extends HTMLElement = HTMLElement>(id: string) => el.querySelector<T>(`#${id}`)!;
@@ -156,6 +166,8 @@ export function openBattle(root: HTMLElement, opts: BattleOpts) {
 
   let speed = 1;
   let paused = false;
+  /** open dialogs that hold the battle still (help, the withdrawal decision) */
+  const holds = new Set<string>();
   let pendingVerb: Verb | null = null;
   const selected = view.selected;
   let closed = false;
@@ -343,17 +355,38 @@ export function openBattle(root: HTMLElement, opts: BattleOpts) {
   sndBtn.onclick = () => { audio.toggle(); showSnd(); };
   showSnd();
   $('bt-talk-t').onclick = () => { const t = $('bt-talk'); const min = t.classList.toggle('min'); $('bt-talk-t').textContent = min ? 'Unfold' : 'Fold'; $('bt-talk-t').setAttribute('aria-expanded', String(!min)); };
-  $('bt-help-b').onclick = () => { $('bt-help').hidden = false; };
-  $('bt-help-x').onclick = () => { $('bt-help').hidden = true; };
-  let wdArmed = 0;
-  $('bt-wd').onclick = () => {
-    if (sim.phase === 'deploy' && !opts.practice) { close(null); return; }
-    if (performance.now() - wdArmed < 3000) { sim.withdraw(); return; }
-    wdArmed = performance.now();
-    $('bt-wd').textContent = sim.phase === 'deploy' ? 'Confirm: leave the field' : `Confirm: costs ≈${sim.withdrawCost().toLocaleString()} men`;
-    $('bt-wd').title = 'Regiments locked in combat leave a quarter of their men as a rearguard; the pursuit takes a share of the rest (more from regiments already running).';
-    setTimeout(() => { wdArmed = 0; $('bt-wd').textContent = 'Withdraw'; }, 3000);
+  // Dialogs freeze the battle without touching the player's own pause and speed: closing one resumes
+  // exactly as before (paused stays paused, 3× stays 3×).
+  let opener: HTMLElement | null = null;
+  const openDialog = (id: 'bt-help' | 'bt-wdc', focus: string) => {
+    opener = document.activeElement as HTMLElement | null;
+    holds.add(id); $(id).hidden = false; $(focus).focus();
   };
+  const closeDialog = (id: 'bt-help' | 'bt-wdc') => {
+    if ($(id).hidden) return;
+    $(id).hidden = true; holds.delete(id);
+    opener?.focus?.(); opener = null;
+  };
+  const openHelp = () => openDialog('bt-help', 'bt-help-close');
+  $('bt-help-b').onclick = openHelp;
+  $('bt-help-x').onclick = () => closeDialog('bt-help');
+  $('bt-help-close').onclick = () => closeDialog('bt-help');
+  $('bt-wd').onclick = () => {
+    // before the first move nothing has happened: leaving costs nothing (campaign: the pashas fight it)
+    if (sim.phase === 'deploy') { close(null); return; }
+    if (sim.phase !== 'battle') return;
+    // the battle is frozen from here, so the cost shown is the cost paid
+    const c = sim.withdrawSplit();
+    const n = (x: number) => x.toLocaleString();
+    $('bt-wdc-body').innerHTML = `<table>
+      <tr><td>Rearguard${c.engaged ? ` (a quarter of the ${c.engaged} regiment${c.engaged > 1 ? 's' : ''} locked in combat)` : ' (no regiment is in combat)'}</td><td>${n(c.rear)}</td></tr>
+      <tr><td>Pursuit (2% of the rest; 10% of regiments already running)</td><td>${n(c.pursuit)}</td></tr>
+      <tr><th>Men lost by withdrawing now</th><th>${n(c.total)}</th></tr></table>
+      <p class="note">${c.engaged ? 'Breaking contact first (Fall back, then withdraw) lowers the rearguard\'s cost.' : 'With no regiment in contact, only the pursuit costs men.'}</p>`;
+    openDialog('bt-wdc', 'bt-wdc-no');
+  };
+  $('bt-wdc-no').onclick = () => closeDialog('bt-wdc');
+  $('bt-wdc-go').onclick = () => { $('bt-wdc').hidden = true; holds.delete('bt-wdc'); sim.withdraw(); };
   $('bt-begin').onclick = () => {
     audio.start();
     sim.begin();
@@ -363,6 +396,11 @@ export function openBattle(root: HTMLElement, opts: BattleOpts) {
   };
   $('bt-pashas')?.addEventListener('click', () => close(null));
   const onKey = (e: KeyboardEvent) => {
+    // an open dialog takes Escape first, and keeps the battle's keys from firing behind it
+    if (!$('bt-wdc').hidden || !$('bt-help').hidden) {
+      if (e.key === 'Escape') { e.preventDefault(); closeDialog(!$('bt-wdc').hidden ? 'bt-wdc' : 'bt-help'); }
+      return;
+    }
     if ((e.target as HTMLElement)?.tagName === 'INPUT') { if (e.key === 'Escape') (e.target as HTMLElement).blur(); return; }
     const k = e.key.toLowerCase();
     if (k === ' ') { e.preventDefault(); togglePause(); }
@@ -379,7 +417,7 @@ export function openBattle(root: HTMLElement, opts: BattleOpts) {
   let rallyHinted = false;
   let lastLog = 0;
   view.onFrame = (dt) => {
-    if (!paused) sim.update(dt * speed);
+    if (!paused && !holds.size) sim.update(dt * speed);
     // dispatches from the field
     const evs = sim.events.splice(0);
     view.consume(evs);
@@ -418,14 +456,13 @@ export function openBattle(root: HTMLElement, opts: BattleOpts) {
       const side = (t: typeof to) => `${n(t.ranks)}${t.running >= 1 ? ` (+${n(t.running)} running)` : ''}, ${n(t.dead)} fallen`;
       $('bt-bal-t').textContent = `Ours ${side(to)} · theirs ${side(te)}`;
       $('bt-bal-t').parentElement!.title = `In ranks / running / off the field or broken up (alive) / fallen\nOurs: ${n(to.ranks)} / ${n(to.running)} / ${n(to.gone)} / ${n(to.dead)} of ${n(sim.men0.ottoman)}\nTheirs: ${n(te.ranks)} / ${n(te.running)} / ${n(te.gone)} / ${n(te.dead)} of ${n(sim.men0.enemy)}`;
-      if (wdArmed && performance.now() - wdArmed < 3000) $('bt-wd').textContent = `Confirm: costs ≈${n(sim.withdrawCost())} men`;
-      if (sim.phase === 'battle') { const m = Math.floor(sim.t / 60), s = Math.floor(sim.t % 60); $('bt-clock').textContent = `${m}:${String(s).padStart(2, '0')}${paused ? ' ⏸' : ''}`; }
+      if (sim.phase === 'battle') { const m = Math.floor(sim.t / 60), s = Math.floor(sim.t % 60); $('bt-clock').textContent = `${m}:${String(s).padStart(2, '0')}${paused || holds.size ? ' ⏸' : ''}`; }
       if (pendingVerb && !sel().length) { pendingVerb = null; renderOrders(); }
     }
   };
   renderOrders();
   // the Sultan's guard starts selected so the first order has someone to go to
-  setTimeout(() => { if (!selected.size && sim.phase === 'deploy') { $('bt-help').hidden = !!localStorage.getItem?.('sultan1453.battleHelp'); try { localStorage.setItem('sultan1453.battleHelp', '1'); } catch { /* storage unavailable */ } } }, 300);
+  setTimeout(() => { if (!selected.size && sim.phase === 'deploy') { let seen = false; try { seen = !!localStorage.getItem('sultan1453.battleHelp'); } catch { /* storage unavailable */ } if (!seen) openHelp(); try { localStorage.setItem('sultan1453.battleHelp', '1'); } catch { /* storage unavailable */ } } }, 300);
 
   function showResult() {
     const r = sim.result!;

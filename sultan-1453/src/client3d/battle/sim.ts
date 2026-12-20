@@ -309,14 +309,17 @@ export class BattleSim {
     return { ranks, running, gone, dead: this.dead[side] };
   }
   /** What a withdrawal now would cost: the rearguard in contact (a quarter of each engaged regiment), then the pursuit. */
-  withdrawCost() {
-    let n = 0;
+  withdrawCost() { return this.withdrawSplit().total; }
+  withdrawSplit() {
+    let rear = 0, pursuit = 0, engaged = 0;
     for (const u of this.units) {
       if (u.side !== 'ottoman' || u.state === 'destroyed') continue;
-      const rear = this.alive(u) && u.contacts.length ? u.men * 0.25 : 0;
-      n += rear + (u.men - rear) * (u.state === 'routing' ? 0.1 : 0.02);
+      const r = this.alive(u) && u.contacts.length ? u.men * 0.25 : 0;
+      if (r) engaged++;
+      rear += r;
+      pursuit += (u.men - r) * (u.state === 'routing' ? 0.1 : 0.02);
     }
-    return Math.round(n);
+    return { rear: Math.round(rear), pursuit: Math.round(pursuit), total: Math.round(rear + pursuit), engaged };
   }
   /** Whether and how a running regiment can rally (see spirit()). */
   rallyInfo(u: Unit): { can: boolean; why: string } {

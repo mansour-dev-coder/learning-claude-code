@@ -378,3 +378,16 @@ Each entry is something I decided without asking you. To override one, tell me i
     - Each order logs its courier: regiment, order, target and seconds to arrival (battle time), then "order received" on arrival. A courier reaching a running regiment is reported as lost.
     - Cards show "✉ order → target · N s" while a courier rides, and "charging → target" once it arrives.
     - Running regiments say whether and how they will rally: no enemy within 70 paces, morale back to 45, more than 40% of the men left, twice as fast near the Sultan, never for the guard.
+92. **Continuing a saved campaign runs the full start-up.** At boot a stored save was only drawn on the map, and "Continue" just hid the menu. `start()` never ran for it, so:
+    - the HUD figures and the Divan and Chronicle bodies stayed empty;
+    - the palace never received its rooms (`render()` builds them) and showed a flat blue view.
+
+    Every new-game test passed through `start()`, which is why this hid until a player resumed a stored save. "Continue" now calls `start()` the first time. Account storage also connects after boot, which had read only this device's copy, so until play begins its save replaces the local one. Item 88's guess of a lost graphics context was wrong for this symptom; the guard stays for genuine context loss.
+93. **The court figure loads without a `data:` request.** The glTF JSON embeds its geometry as a base64 `data:` URI, which GLTFLoader fetched as a second request. Under a security policy that disallows `data:` fetches (connect-src), every figure failed. Reproduced locally with `connect-src 'self'`.
+    - The page now fetches the JSON by its relative path, decodes the buffer itself, and parses an in-memory GLB.
+    - The palace's notice names the reason if loading still fails.
+94. **Dialogs freeze the battle without touching its controls.**
+    - Help and the withdrawal decision hold the simulation through a separate `holds` set, so closing them resumes the player's own speed and pause state.
+    - Help opens with its close button focused at the top, and Escape closes it.
+    - Withdrawal is now an explicit dialog that shows the rearguard and pursuit costs at the frozen moment; the confirmed cost is exactly the cost charged.
+    - Leaving before the advance costs nothing.

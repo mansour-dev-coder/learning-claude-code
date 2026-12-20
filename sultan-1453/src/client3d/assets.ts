@@ -11,11 +11,52 @@ export function setAssetBase(b: string) { BASE = b.endsWith('/') ? b : `${b}/`; 
 export interface CourtRig { gltf: GLTF; clips: Map<string, THREE.AnimationClip> }
 
 let court: Promise<CourtRig | null> | null = null;
+/** Why the court figure failed to load, for the palace's notice ('' when it loaded or has not been tried). */
+export let courtError = '';
 export function loadCourt(): Promise<CourtRig | null> {
-  court ??= new GLTFLoader().loadAsync(`${BASE}court.gltf.json`)
+  court ??= fetchCourt()
     .then((gltf) => ({ gltf, clips: new Map(gltf.animations.map((a) => [a.name, a])) }))
-    .catch((e) => { console.warn('court figures unavailable, using procedural ones:', e?.message ?? e); return null; });
+    .catch((e) => { courtError = String(e?.message ?? e).slice(0, 140); console.warn('court figures unavailable, using procedural ones:', courtError); return null; });
   return court;
+}
+
+/**
+ * The figure ships as glTF JSON with its geometry embedded as a base64 `data:` URI (artifact hosting refuses
+ * .glb). Left to itself, GLTFLoader fetches that URI as a second request, and a page whose security policy
+ * does not allow `data:` fetches then loses every figure. Here the JSON is fetched by its plain relative path,
+ * the embedded buffer is decoded in the page, and both are handed to the loader as one binary glTF (GLB), so
+ * no `data:` request is ever made.
+ */
+async function fetchCourt(): Promise<GLTF> {
+  const res = await fetch(`${BASE}court.gltf.json`);
+  if (!res.ok) throw new Error(`court.gltf.json: HTTP ${res.status}`);
+  const json = await res.json() as { buffers?: { uri?: string; byteLength: number }[] };
+  const bufs = json.buffers ?? [];
+  if (bufs.length !== 1 || !bufs[0].uri?.startsWith('data:')) {
+    return new GLTFLoader().parseAsync(JSON.stringify(json), BASE); // not the shape we ship: let the loader cope
+  }
+  const b64 = bufs[0].uri.slice(bufs[0].uri.indexOf(',') + 1);
+  const raw = atob(b64);
+  const bin = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) bin[i] = raw.charCodeAt(i);
+  delete bufs[0].uri;
+  bufs[0].byteLength = bin.length;
+  return new GLTFLoader().parseAsync(toGlb(json, bin), BASE);
+}
+
+/** Pack glTF JSON and its one binary buffer into a GLB container (header, JSON chunk, BIN chunk; 4-byte aligned). */
+export function toGlb(json: unknown, bin: Uint8Array): ArrayBuffer {
+  const enc = new TextEncoder().encode(JSON.stringify(json));
+  const jsonLen = (enc.length + 3) & ~3, binLen = (bin.length + 3) & ~3;
+  const out = new ArrayBuffer(12 + 8 + jsonLen + 8 + binLen);
+  const v = new DataView(out), u = new Uint8Array(out);
+  v.setUint32(0, 0x46546c67, true); v.setUint32(4, 2, true); v.setUint32(8, out.byteLength, true);
+  v.setUint32(12, jsonLen, true); v.setUint32(16, 0x4e4f534a, true);
+  u.set(enc, 20); u.fill(0x20, 20 + enc.length, 20 + jsonLen);
+  const b = 20 + jsonLen;
+  v.setUint32(b, binLen, true); v.setUint32(b + 4, 0x004e4942, true);
+  u.set(bin, b + 8);
+  return out;
 }
 
 export type PbrName = 'marble_01' | 'painted_plaster_wall' | 'large_sandstone_blocks' | 'leafy_grass' | 'clay_roof_tiles';

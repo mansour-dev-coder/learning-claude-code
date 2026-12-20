@@ -14,7 +14,7 @@ import { buildPalace, roomAt, setCutaway, PALACE_MAT, type PalaceLayout, type Pa
 import { DRESS_FOR_ROLE, type Dress } from './people';
 import { createActor, hasCourtRig, setCourtRig, type Act, type Actor } from './actors';
 import { sky } from '../textures';
-import { addTriplanarDetail, applySky, loadCourt, loadPbr, pbrMaterial } from '../assets';
+import { addTriplanarDetail, applySky, courtError, loadCourt, loadPbr, pbrMaterial } from '../assets';
 
 export interface Npc {
   id: string;
@@ -174,7 +174,7 @@ export class PalaceScene {
     this.onStatus(this.assetStatus);
     const [rig] = await Promise.all([loadCourt(), applySky(this.renderer, this.scene, { intensity: 0.55 }).then((ok) => { if (ok) { this.hemi.intensity = 0.7; this.scene.fog = new THREE.Fog('#d9dfe6', 60, 140); } })]);
     if (rig) { setCourtRig(rig); this.recast(); }
-    this.assetStatus = rig ? '' : 'The figure and texture files could not be loaded; the palace is shown with simplified figures.';
+    this.assetStatus = rig ? '' : `The court's figure file could not be loaded${courtError ? ` (${courtError})` : ''}; simplified figures are shown. The palace itself works as usual.`;
     this.onStatus(this.assetStatus);
     if (this.layout) void this.dressLayout();
   }
